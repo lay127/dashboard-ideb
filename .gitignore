@@ -1,0 +1,23 @@
+# Bases brutas do INEP (arquivos grandes, ficam só na máquina/servidor)
+data/raw/*
+!data/raw/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Segredos do Streamlit
+.streamlit/secrets.toml

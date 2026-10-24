@@ -1,0 +1,20 @@
+# Interface
+streamlit==1.39.0
+plotly==5.24.1
+
+# Dados
+pandas==2.2.3
+pyarrow==18.0.0
+openpyxl==3.1.5
+
+# Qualidade dos dados
+pandera==0.20.4
+
+# Modelo preditivo
+scikit-learn==1.5.2
+
+# Relatórios em PDF
+fpdf2==2.8.1
+
+# Testes
+pytest==8.3.3

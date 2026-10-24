@@ -1,0 +1,10 @@
+services:
+  dashboard:
+    build: .
+    image: dashboard-ideb:latest
+    ports:
+      - "8501:8501"
+    volumes:
+      # Mantém as bases enviadas e os Parquet fora do contêiner,
+      # para não perder nada quando ele for recriado.
+      - ./data:/app/data
