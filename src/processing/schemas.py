@@ -63,3 +63,24 @@ def esquema(tipo: str) -> "pa.DataFrameSchema":
 def validar(tipo: str, df):
     """Valida o DataFrame tratado; levanta pandera.errors.SchemaErrors com todos os problemas."""
     return esquema(tipo).validate(df, lazy=True)
+
+
+def esquema_longo() -> "pa.DataFrameSchema":
+    """Formato longo do grupo: ano | nivel | etapa | indicador | valor | fonte (uma linha por combinação)."""
+    texto = pa.Check.str_length(min_value=1)
+    return pa.DataFrameSchema(
+        {
+            "ano": pa.Column(int, pa.Check.in_range(ANO_MIN, ANO_MAX), coerce=True),
+            "nivel": pa.Column(str, pa.Check.isin(["escola", "municipio", "estado"])),
+            "etapa": pa.Column(str, pa.Check.isin(["fundamental", "anos_iniciais", "anos_finais", "5_ano", "todas"])),
+            "indicador": pa.Column(str, texto),
+            "valor": pa.Column(float, coerce=True),
+            "fonte": pa.Column(str, texto),
+        },
+        unique=["ano", "nivel", "etapa", "indicador"],
+        strict=True,
+    )
+
+
+def validar_longo(df):
+    return esquema_longo().validate(df, lazy=True)

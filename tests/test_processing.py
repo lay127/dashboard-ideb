@@ -178,3 +178,68 @@ def test_salvar_parquet_cria_arquivo(tmp_path):
     destino = tmp_path / "sub" / "teste.parquet"
     utils.salvar_parquet(df, destino)
     assert pd.read_parquet(destino).equals(df)
+
+
+# --- Formato longo do grupo: ano | nivel | etapa | indicador | valor | fonte -----------
+from src.processing.etl_ideb import COLUNAS_LONGO, atualizar_base, formato_longo
+
+
+def _largo_rendimento():
+    """Escola (municipal, Nova Lima), outra municipal de Nova Lima, uma estadual de Nova Lima e uma municipal de BH."""
+    return pd.DataFrame({
+        "ano": [2023] * 4,
+        "cod_escola": [utils.COD_ESCOLA, "31000002", "31000003", "31000004"],
+        "cod_municipio": [utils.COD_MUNICIPIO, utils.COD_MUNICIPIO, utils.COD_MUNICIPIO, "3106200"],
+        "dependencia": ["Municipal", "Municipal", "Estadual", "Municipal"],
+        "taxa_aprovacao_anos_iniciais": [90.0, 80.0, 50.0, 70.0],
+        "taxa_aprovacao_anos_finais": [None, 60.0, 40.0, None],
+        "is_escola": [True, False, False, False],
+        "is_nova_lima": [True, True, True, False],
+    })
+
+
+def test_formato_longo_tem_as_colunas_combinadas():
+    longo = formato_longo(_largo_rendimento(), "rendimento", "tx_rend_escolas_2023.xlsx")
+    assert list(longo.columns) == COLUNAS_LONGO
+    assert set(longo["nivel"]) == {"escola", "municipio", "estado"}
+    assert not longo.duplicated(["ano", "nivel", "etapa", "indicador"]).any()
+
+
+def test_municipio_e_estado_sao_media_da_rede_municipal():
+    longo = formato_longo(_largo_rendimento(), "rendimento").set_index(["nivel", "etapa"])
+    ai = longo[longo.indicador == "taxa_aprovacao"]
+    assert ai.loc[("escola", "anos_iniciais"), "valor"] == 90.0
+    assert ai.loc[("municipio", "anos_iniciais"), "valor"] == 85.0       # 90 e 80; a estadual (50) fica de fora
+    assert ai.loc[("estado", "anos_iniciais"), "valor"] == 80.0          # 90, 80 e 70
+    assert "média de 2 escolas da rede municipal" in ai.loc[("municipio", "anos_iniciais"), "fonte"]
+    assert ("escola", "anos_finais") not in ai.index                     # sem valor, sem linha
+
+
+def test_inse_de_escalas_diferentes_vira_indicadores_diferentes(pasta):
+    partes = [tratar_base("inse", pasta / a, ano_do_nome(pasta / a))
+              for a in ("Indicador_INSE_por_Escola 2011-2013.xlsx", "INSE_2019_ESCOLAS.xlsx")]
+    longo = pd.concat([formato_longo(p, "inse") for p in partes])
+    escola = longo[(longo.nivel == "escola") & longo.indicador.str.startswith("inse_valor")]
+    assert dict(zip(escola.ano, escola.indicador)) == {2013: "inse_valor_ate_2015", 2019: "inse_valor"}
+    assert set(longo.etapa) == {"todas"}
+    assert longo[longo.ano == 2013]["fonte"].str.contains("edição 2011-2013").all()
+
+
+def test_ideb_no_formato_longo(layouts):
+    escolas = tratar_base("ideb", layouts / "IDEB 2005-2025.xlsx")
+    longo = formato_longo(escolas, "ideb")
+    escola = longo[longo.nivel == "escola"].set_index(["ano", "indicador"])["valor"]
+    assert escola[(2009, "ideb")] == 6.1 and escola[(2009, "meta_ideb")] == 5.1
+    assert set(longo.etapa) == {"anos_iniciais"}
+
+
+def test_atualizar_base_grava_longo_e_tabela_das_escolas(pasta, tmp_path):
+    pytest.importorskip("pyarrow")
+    saida = tmp_path / "processed"
+    longo = atualizar_base("rendimento", pasta / "tx_rend_escolas_2019.xlsx", 2019, pasta_saida=saida)
+    lido = pd.read_parquet(saida / "rendimento.parquet")
+    assert list(lido.columns) == COLUNAS_LONGO and len(lido) == len(longo)
+    escolas = pd.read_parquet(saida / "escolas" / "rendimento.parquet")
+    assert escolas["cod_escola"].str.startswith("31").all() and escolas["is_escola"].sum() == 1
+    atualizar_base("rendimento", pasta / "tx_rend_escolas_2019.xlsx", 2019, pasta_saida=saida)  # reenvio
+    assert len(pd.read_parquet(saida / "rendimento.parquet")) == len(longo)

@@ -1,13 +1,23 @@
 """
 Tratamento das bases do INEP em nível escola: IDEB, Taxa de Rendimento, TDI, HAD, ATU e INSE.
 
-Saída: um Parquet por tipo em data/processed/<tipo>.parquet, em formato largo: uma linha por
-escola e ano, uma coluna por indicador (nomes em dicionario_colunas.csv). Vêm todas as escolas
-de MG, com as colunas is_escola e is_nova_lima para o dashboard comparar Escola x Nova Lima x MG.
+Saídas (por tipo de base):
+
+- data/processed/<tipo>.parquet: formato longo combinado pelo grupo, lido pelo dashboard:
+      ano | nivel | etapa | indicador | valor | fonte
+  nivel: "escola" (a E.M. David Finlay), "municipio" (Nova Lima) e "estado" (MG).
+  Município e estado são a MÉDIA SIMPLES DAS ESCOLAS DA REDE MUNICIPAL (decisão do grupo:
+  comparar a escola com a mesma rede). Não é o número oficial do INEP para o município/UF, que
+  pondera pelas matrículas; a coluna fonte diz quantas escolas entraram em cada média.
+  etapa: "fundamental" (total do EF), "anos_iniciais", "anos_finais", "5_ano" ou "todas" (INSE).
+- data/processed/escolas/<tipo>.parquet: tabela larga com todas as escolas de MG (uma linha por
+  escola e ano, uma coluna por indicador), para o modelo preditivo e para conferência.
 
 Uso pela página de upload (uma base por vez):
     from src.processing.etl_ideb import atualizar_base
     atualizar_base("rendimento", "data/raw/rendimento/2024/tx_rend_escolas_2024.xlsx", ano=2024)
+    # devolve o DataFrame longo; levanta ValueError (arquivo do tipo errado) ou
+    # pandera.errors.SchemaErrors (valores fora das faixas válidas)
 
 Uso em lote (carga inicial, a partir da pasta de downloads):
     python -m src.processing.etl_ideb --dados "C:\\Users\\annal\\Downloads\\Dados"
@@ -29,7 +39,34 @@ from src.processing import utils
 TIPOS = ("ideb", "rendimento", "tdi", "had", "atu", "inse")
 assert set(TIPOS) <= set(config.TIPOS_BASE), "tipos de base fora de src/config.py"
 PASTA_PROCESSED = config.DADOS_TRATADOS
+PASTA_ESCOLAS = "escolas"  # subpasta de PASTA_PROCESSED com a tabela larga de todas as escolas
 PASTA_RAW = config.DADOS_BRUTOS
+
+# --- Formato longo -------------------------------------------------------------------
+COLUNAS_LONGO = ["ano", "nivel", "etapa", "indicador", "valor", "fonte"]
+NIVEIS = ("escola", "municipio", "estado")
+REDE_COMPARACAO = "Municipal"  # rede das escolas que entram nas médias de município e estado
+# sufixo da coluna larga -> etapa
+_ETAPAS = {"_total": "fundamental", "_anos_iniciais": "anos_iniciais", "_anos_finais": "anos_finais",
+           "_5ano": "5_ano"}
+# etapa das colunas sem sufixo: o IDEB do arquivo é o dos anos iniciais; o INSE é da escola toda
+_ETAPA_PADRAO = {"ideb": "anos_iniciais", "inse": "todas"}
+# rótulos para o dashboard
+ROTULOS_NIVEL = {"escola": config.NOME_ESCOLA, "municipio": "Nova Lima (rede municipal)",
+                 "estado": "Minas Gerais (rede municipal)"}
+ROTULOS_ETAPA = {"fundamental": "Ensino Fundamental (total)", "anos_iniciais": "Anos iniciais (1º ao 5º ano)",
+                 "anos_finais": "Anos finais (6º ao 9º ano)", "5_ano": "5º ano", "todas": "Escola (todas as etapas)"}
+ROTULOS_INDICADOR = {
+    "taxa_aprovacao": "Taxa de aprovação (%)", "taxa_reprovacao": "Taxa de reprovação (%)",
+    "taxa_abandono": "Taxa de abandono (%)", "tdi": "Distorção idade-série (%)",
+    "atu": "Média de alunos por turma", "had": "Média de horas-aula diárias",
+    "ideb": "IDEB observado", "meta_ideb": "Meta do IDEB", "indicador_rendimento_p": "Indicador de rendimento (P)",
+    "saeb_nota_mt": "SAEB - Matemática", "saeb_nota_lp": "SAEB - Língua Portuguesa",
+    "saeb_nota_padronizada": "SAEB - Nota média padronizada (N)",
+    "inse_valor": "INSE (escala desde 2019, ~0-10)", "inse_valor_ate_2015": "INSE (escala até 2015, ~0-100)",
+    "qtd_alunos_inse": "Alunos com INSE calculado",
+    **{f"pc_nivel_{i}": f"% de alunos no nível {i} do INSE" for i in range(1, 9)},
+}
 
 # Coluna que prova que o arquivo é mesmo do tipo escolhido (usado na validação do upload)
 _PREFIXO_ESPERADO = {
@@ -145,12 +182,71 @@ def tratar_base(tipo: str, caminho: str | Path, ano: int | None = None, validar:
     return df
 
 
+def _indicador_e_etapa(coluna: str, tipo: str) -> tuple[str, str]:
+    for sufixo, etapa in _ETAPAS.items():
+        if coluna.endswith(sufixo):
+            return coluna[: -len(sufixo)], etapa
+    return coluna, _ETAPA_PADRAO.get(tipo, "fundamental")
+
+
+def formato_longo(df: pd.DataFrame, tipo: str, arquivo: str = "", validar: bool = True) -> pd.DataFrame:
+    """
+    Da tabela larga (todas as escolas de MG) para o formato longo do grupo:
+    ano | nivel | etapa | indicador | valor | fonte, com nivel = escola, municipio e estado.
+    Município e estado: média simples das escolas da rede municipal que têm o indicador.
+    """
+    valores = [c for c in _numericas(df) if c not in ("edicao", "inse_escala") and not c.startswith("is_")]
+    rede = df["dependencia"].eq(REDE_COMPARACAO) if "dependencia" in df.columns else pd.Series(True, index=df.index)
+    recortes = {"escola": df["is_escola"], "municipio": df["is_nova_lima"] & rede, "estado": rede}
+    base = f"INEP - {config.TIPOS_BASE[tipo]}" + (f" ({arquivo})" if arquivo else "")
+
+    partes = []
+    for nivel, filtro in recortes.items():
+        sub = df.loc[filtro, ["ano", *valores]]
+        if sub.empty:
+            continue
+        longo = sub.melt(id_vars="ano", var_name="coluna", value_name="valor").dropna(subset=["valor"])
+        g = longo.groupby(["ano", "coluna"])["valor"].agg(["mean", "count"]).reset_index()
+        g["nivel"] = nivel
+        g["fonte"] = base if nivel == "escola" else \
+            base + " - média de " + g["count"].astype(str) + " escolas da rede municipal"
+        partes.append(g.rename(columns={"mean": "valor"}))
+    if not partes:
+        return pd.DataFrame(columns=COLUNAS_LONGO)
+    out = pd.concat(partes, ignore_index=True)
+
+    pares = out["coluna"].map(lambda c: _indicador_e_etapa(c, tipo))
+    out["indicador"] = pares.str[0]
+    out["etapa"] = pares.str[1]
+    if tipo == "inse":  # escalas diferentes não podem virar a mesma série
+        antiga = (out["indicador"] == "inse_valor") & (out["ano"] <= 2015)
+        out.loc[antiga, "indicador"] = "inse_valor_ate_2015"
+        out.loc[out["ano"] == INSE_EDICAO_2011_2013[0], "fonte"] += f" - edição {INSE_EDICAO_2011_2013[1]}"
+    out["ano"] = out["ano"].astype(int)
+    out["valor"] = out["valor"].astype(float)
+    out = out[COLUNAS_LONGO].sort_values(["ano", "indicador", "etapa", "nivel"]).reset_index(drop=True)
+    if validar:
+        try:
+            from src.processing.schemas import validar_longo
+            out = validar_longo(out)
+        except ImportError:
+            pass
+    return out
+
+
 def atualizar_base(tipo: str, caminho: str | Path, ano: int | None = None,
                    pasta_saida: str | Path = PASTA_PROCESSED) -> pd.DataFrame:
-    """Trata um arquivo e atualiza data/processed/<tipo>.parquet (troca só os anos que vieram no arquivo)."""
-    df = tratar_base(tipo, caminho, ano)
-    utils.salvar_parquet(df, Path(pasta_saida) / f"{tipo}.parquet")
-    return df
+    """
+    Trata um arquivo e atualiza os dois Parquet do tipo (troca só os anos que vieram no arquivo):
+    data/processed/<tipo>.parquet (formato longo) e data/processed/escolas/<tipo>.parquet (largo).
+    Devolve o DataFrame longo.
+    """
+    caminho = Path(caminho)
+    escolas = tratar_base(tipo, caminho, ano)
+    longo = formato_longo(escolas, tipo, caminho.name)
+    utils.salvar_parquet(escolas, Path(pasta_saida) / PASTA_ESCOLAS / f"{tipo}.parquet")
+    utils.salvar_parquet(longo, Path(pasta_saida) / f"{tipo}.parquet")
+    return longo
 
 
 # --- Carga em lote ---------------------------------------------------------------
@@ -184,6 +280,7 @@ def main(argv=None) -> int:
     raiz = Path(a.dados)
     arquivos = sorted(p for p in raiz.rglob("*") if p.suffix.lower() in {".xlsx", ".xls", ".csv"})
     por_tipo: dict[str, list[pd.DataFrame]] = {}
+    longos: dict[str, list[pd.DataFrame]] = {}
     for arq in arquivos:
         tipo = _tipo_da_pasta(arq, raiz)
         if tipo is None or (a.tipo and tipo != a.tipo):
@@ -193,6 +290,7 @@ def main(argv=None) -> int:
         try:
             df = tratar_base(tipo, arq, ano_do_nome(arq), relatorio=log)
             por_tipo.setdefault(tipo, []).append(df)
+            longos.setdefault(tipo, []).append(formato_longo(df, tipo, arq.name))
             if a.copiar_raw:
                 ano_pasta = "todos" if tipo == "ideb" else int(df["ano"].iloc[0]) if len(df) else "sem_ano"
                 destino = PASTA_RAW / tipo / str(ano_pasta)
@@ -205,9 +303,12 @@ def main(argv=None) -> int:
     print("\n=== RESUMO ===")
     for tipo, dfs in por_tipo.items():
         todo = pd.concat(dfs, ignore_index=True)
-        utils.salvar_parquet(todo, Path(a.saida) / f"{tipo}.parquet")
-        esc = todo[todo["is_escola"]]
-        print(f"{tipo}: {len(todo)} linhas | anos da escola: {sorted(esc['ano'].unique().tolist())}")
+        longo = pd.concat(longos[tipo], ignore_index=True)
+        utils.salvar_parquet(todo, Path(a.saida) / PASTA_ESCOLAS / f"{tipo}.parquet")
+        utils.salvar_parquet(longo, Path(a.saida) / f"{tipo}.parquet")
+        esc = longo[longo["nivel"] == "escola"]
+        print(f"{tipo}: {len(longo)} linhas no formato longo ({len(todo)} escola-ano em escolas/) | "
+              f"anos da escola: {sorted(esc['ano'].unique().tolist())}")
     return 0
 
 

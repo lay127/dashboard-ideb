@@ -407,7 +407,7 @@ def salvar_parquet(df: pd.DataFrame, caminho: str | Path, chaves_ano: bool = Tru
     for c in df.columns:
         if df[c].dtype == object:
             df[c] = df[c].map(lambda v: None if v is None or (isinstance(v, float) and pd.isna(v)) else str(v))
-    colunas_ord = [c for c in ("ano", "cod_escola") if c in df.columns]
+    colunas_ord = [c for c in ("ano", "cod_escola", "indicador", "etapa", "nivel") if c in df.columns]
     df = df.sort_values(colunas_ord).reset_index(drop=True)
     df.to_parquet(caminho, index=False)
     return caminho
