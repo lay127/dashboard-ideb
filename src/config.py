@@ -12,8 +12,8 @@ DADOS_TRATADOS = RAIZ / "data" / "processed"
 
 # Escola e recortes regionais
 NOME_ESCOLA = "E.M. David Finlay"
-CODIGO_INEP_ESCOLA = None  # TODO: preencher com o código INEP de 8 dígitos da escola
-CODIGO_MUNICIPIO = 3144805  # Nova Lima (código IBGE) - conferir
+CODIGO_INEP_ESCOLA = 31012769  # código INEP (conferido nas bases do INEP)
+CODIGO_MUNICIPIO = 3144805  # Nova Lima (código IBGE, conferido nas bases do INEP)
 SIGLA_UF = "MG"
 
 # Tipos de base aceitos na página de upload.

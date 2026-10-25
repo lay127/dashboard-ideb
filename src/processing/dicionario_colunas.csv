@@ -1,0 +1,43 @@
+tipo_base,nome_coluna,nome_legivel,unidade,descricao,incluir,excluir
+comum,ano,Ano,ano,Ano de referência da base,^(ano|nu ano saeb|nu ano censo|ano censo)$,
+comum,cod_municipio,Código do município,código IBGE,Código IBGE de 7 dígitos,^(codigo do municipio|codigo municipio|cod municipio|co municipio|pk cod municipio)$,
+comum,nome_municipio,Nome do município,,,^(nome do municipio|nome municipio|no municipio|municipio)$,
+comum,cod_escola,Código da escola,código INEP,Código INEP de 8 dígitos,^(codigo da escola|codigo escola|cod escola|co escola|id escola|co entidade|pk cod entidade)$,
+comum,nome_escola,Nome da escola,,,^(nome da escola|nome escola|no escola|no entidade)$,
+comum,localizacao,Localização,,"Urbana/Rural (texto ou código, conforme a edição)",^(localizacao|tp localizacao|tipoloca|no categoria)$,
+comum,dependencia,Dependência administrativa,,"Rede: federal, estadual, municipal, privada (texto ou código)",^(dependencia administrativa|rede|tp dependencia|tp tipo rede|dependad|no dependencia)$,
+rendimento,taxa_aprovacao_total,Taxa de aprovação - Ensino Fundamental - total,%,"Taxa de aprovação no Ensino Fundamental, Ensino Fundamental - total",(?=.*\baprovacao\b)(?=.*(?:\btotal\b)),infantil|creche|pre escola|medio|\b\d serie\b|anos iniciais|anos finais|\b\d ano\b
+rendimento,taxa_aprovacao_anos_iniciais,Taxa de aprovação - Anos iniciais (1º ao 5º ano),%,"Taxa de aprovação no Ensino Fundamental, Anos iniciais (1º ao 5º ano)",(?=.*\baprovacao\b)(?=.*(?:anos iniciais|1 a 4 serie|1 ao 5 ano|1 a 5 ano)),infantil|creche|pre escola|medio
+rendimento,taxa_aprovacao_anos_finais,Taxa de aprovação - Anos finais (6º ao 9º ano),%,"Taxa de aprovação no Ensino Fundamental, Anos finais (6º ao 9º ano)",(?=.*\baprovacao\b)(?=.*(?:anos finais|5 a 8 serie|6 ao 9 ano)),infantil|creche|pre escola|medio
+rendimento,taxa_aprovacao_5ano,Taxa de aprovação - 5º ano,%,"Taxa de aprovação no Ensino Fundamental, 5º ano",(?=.*\baprovacao\b)(?=.*(?:(?<!ao )(?<!a )\b5 ano\b)),infantil|creche|pre escola|medio
+rendimento,taxa_reprovacao_total,Taxa de reprovação - Ensino Fundamental - total,%,"Taxa de reprovação no Ensino Fundamental, Ensino Fundamental - total",(?=.*\breprovacao\b)(?=.*(?:\btotal\b)),infantil|creche|pre escola|medio|\b\d serie\b|anos iniciais|anos finais|\b\d ano\b
+rendimento,taxa_reprovacao_anos_iniciais,Taxa de reprovação - Anos iniciais (1º ao 5º ano),%,"Taxa de reprovação no Ensino Fundamental, Anos iniciais (1º ao 5º ano)",(?=.*\breprovacao\b)(?=.*(?:anos iniciais|1 a 4 serie|1 ao 5 ano|1 a 5 ano)),infantil|creche|pre escola|medio
+rendimento,taxa_reprovacao_anos_finais,Taxa de reprovação - Anos finais (6º ao 9º ano),%,"Taxa de reprovação no Ensino Fundamental, Anos finais (6º ao 9º ano)",(?=.*\breprovacao\b)(?=.*(?:anos finais|5 a 8 serie|6 ao 9 ano)),infantil|creche|pre escola|medio
+rendimento,taxa_reprovacao_5ano,Taxa de reprovação - 5º ano,%,"Taxa de reprovação no Ensino Fundamental, 5º ano",(?=.*\breprovacao\b)(?=.*(?:(?<!ao )(?<!a )\b5 ano\b)),infantil|creche|pre escola|medio
+rendimento,taxa_abandono_total,Taxa de abandono - Ensino Fundamental - total,%,"Taxa de abandono no Ensino Fundamental, Ensino Fundamental - total",(?=.*\babandono\b)(?=.*(?:\btotal\b)),infantil|creche|pre escola|medio|\b\d serie\b|anos iniciais|anos finais|\b\d ano\b
+rendimento,taxa_abandono_anos_iniciais,Taxa de abandono - Anos iniciais (1º ao 5º ano),%,"Taxa de abandono no Ensino Fundamental, Anos iniciais (1º ao 5º ano)",(?=.*\babandono\b)(?=.*(?:anos iniciais|1 a 4 serie|1 ao 5 ano|1 a 5 ano)),infantil|creche|pre escola|medio
+rendimento,taxa_abandono_anos_finais,Taxa de abandono - Anos finais (6º ao 9º ano),%,"Taxa de abandono no Ensino Fundamental, Anos finais (6º ao 9º ano)",(?=.*\babandono\b)(?=.*(?:anos finais|5 a 8 serie|6 ao 9 ano)),infantil|creche|pre escola|medio
+rendimento,taxa_abandono_5ano,Taxa de abandono - 5º ano,%,"Taxa de abandono no Ensino Fundamental, 5º ano",(?=.*\babandono\b)(?=.*(?:(?<!ao )(?<!a )\b5 ano\b)),infantil|creche|pre escola|medio
+tdi,tdi_total,Distorção idade-série - Ensino Fundamental - total,%,Percentual de alunos com 2+ anos de atraso,\btotal\b,infantil|creche|pre escola|medio|\b\d serie\b|anos iniciais|anos finais|\b\d ano\b
+atu,atu_total,Alunos por turma - Ensino Fundamental - total,alunos,Média de alunos por turma,\btotal\b,infantil|creche|pre escola|medio|\b\d serie\b|anos iniciais|anos finais|\b\d ano\b
+had,had_total,Horas-aula diárias - Ensino Fundamental - total,horas,Média de horas-aula diárias,\btotal\b,infantil|creche|pre escola|medio|\b\d serie\b|anos iniciais|anos finais|\b\d ano\b
+tdi,tdi_anos_iniciais,Distorção idade-série - Anos iniciais (1º ao 5º ano),%,Percentual de alunos com 2+ anos de atraso,anos iniciais|1 a 4 serie|1 ao 5 ano|1 a 5 ano,infantil|creche|pre escola|medio
+atu,atu_anos_iniciais,Alunos por turma - Anos iniciais (1º ao 5º ano),alunos,Média de alunos por turma,anos iniciais|1 a 4 serie|1 ao 5 ano|1 a 5 ano,infantil|creche|pre escola|medio
+had,had_anos_iniciais,Horas-aula diárias - Anos iniciais (1º ao 5º ano),horas,Média de horas-aula diárias,anos iniciais|1 a 4 serie|1 ao 5 ano|1 a 5 ano,infantil|creche|pre escola|medio
+tdi,tdi_anos_finais,Distorção idade-série - Anos finais (6º ao 9º ano),%,Percentual de alunos com 2+ anos de atraso,anos finais|5 a 8 serie|6 ao 9 ano,infantil|creche|pre escola|medio
+atu,atu_anos_finais,Alunos por turma - Anos finais (6º ao 9º ano),alunos,Média de alunos por turma,anos finais|5 a 8 serie|6 ao 9 ano,infantil|creche|pre escola|medio
+had,had_anos_finais,Horas-aula diárias - Anos finais (6º ao 9º ano),horas,Média de horas-aula diárias,anos finais|5 a 8 serie|6 ao 9 ano,infantil|creche|pre escola|medio
+tdi,tdi_5ano,Distorção idade-série - 5º ano,%,Percentual de alunos com 2+ anos de atraso,(?<!ao )(?<!a )\b5 ano\b,infantil|creche|pre escola|medio
+atu,atu_5ano,Alunos por turma - 5º ano,alunos,Média de alunos por turma,(?<!ao )(?<!a )\b5 ano\b,infantil|creche|pre escola|medio
+had,had_5ano,Horas-aula diárias - 5º ano,horas,Média de horas-aula diárias,(?<!ao )(?<!a )\b5 ano\b,infantil|creche|pre escola|medio
+inse,qtd_alunos_inse,Alunos com INSE calculado,alunos,,^qtd alunos inse$,
+inse,inse_valor,INSE (valor),índice,Edições até 2015: escala ~0-100 (INSE_VALOR_ABSOLUTO). A partir de 2019: escala ~0-10 (INSE_VALOR_ABSOLUTO / MEDIA_INSE). NÃO comparável entre as duas escalas.,^(inse valor absoluto|media inse)$,
+inse,inse_classificacao,INSE (classificação),categoria,Grupos 1-6 / Alto... até 2015; Níveis I-VIII a partir de 2019,^inse classificacao$,
+inse,pc_nivel_\1,% de alunos no nível \1 do INSE,%,Só existe a partir de 2019,^pc nivel (\d)$,
+ideb,indicador_rendimento_p,Indicador de rendimento (P),índice 0-1,Fluxo escolar (aprovação) usado no IDEB,indicador de rendimento,
+ideb,taxa_aprovacao_anos_iniciais,Taxa de aprovação - 1º ao 5º ano,%,,taxa de aprovacao.*\b1 ao 5 ano\b,
+ideb,saeb_nota_mt,SAEB - Matemática (5º ano),pontos,,matematica,
+ideb,saeb_nota_lp,SAEB - Língua Portuguesa (5º ano),pontos,,lingua portuguesa,
+ideb,saeb_nota_padronizada,SAEB - Nota média padronizada (N),índice 0-10,,nota media padronizada,
+ideb,meta_ideb,Meta do IDEB,índice 0-10,Meta projetada para o ciclo,meta|projet,
+ideb,ideb,IDEB observado,índice 0-10,,\bideb\b,
