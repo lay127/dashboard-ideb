@@ -55,6 +55,12 @@ def esquema(tipo: str) -> "pa.DataFrameSchema":
         colunas |= _faixa(0, 100, r"^taxa_aprovacao_anos_iniciais$")
         colunas |= _faixa(0, 1.0001, r"^indicador_rendimento_p$")
         colunas |= _faixa(0, 500, r"^saeb_nota_(mt|lp)$")
+    elif tipo == "censo":
+        colunas |= _faixa(0, 1, r"^in_.*")
+        colunas |= _faixa(0, 500000, r"^qt_.*")
+    elif tipo == "saeb":
+        colunas |= _faixa(0, 500, r"^saeb_nota_.*")
+        colunas |= _faixa(0, 200, r"^saeb_taxa_.*")
     else:
         raise ValueError(f"Tipo de base desconhecido: {tipo}")
     return pa.DataFrameSchema(colunas, checks=checks, unique=["ano", "cod_escola"], strict=False)
