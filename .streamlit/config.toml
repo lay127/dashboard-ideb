@@ -1,9 +1,9 @@
 [server]
-# Os microdados do Censo e do SAEB passam de 200 MB (limite padrão).
 maxUploadSize = 200
 
 [theme]
-primaryColor = "#1f6fb2"
-backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f2f5f9"
-textColor = "#1a1a1a"
+base = "light"
+primaryColor = "#2a78d6"
+backgroundColor = "#faf9f4"
+secondaryBackgroundColor = "#f1efe6"
+textColor = "#1f2a24"

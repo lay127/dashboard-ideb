@@ -24,25 +24,34 @@ openpyxl, fpdf2 e Docker.
 
 ```
 dashboard-ideb/
-├── .streamlit/config.toml     # configuração do Streamlit
+├── .streamlit/config.toml     # configuração e cores do Streamlit
 ├── data/
 │   ├── raw/                   # bases brutas do INEP (fora do Git)
 │   │   └── <tipo>/<ano>/      # ex.: data/raw/ideb/2023/
-│   └── processed/             # Parquet tratados, lidos pelo dashboard
+│   └── processed/             # Parquet tratados, lidos pelo painel
+│       └── escolas/           # IDEB de todas as escolas de MG (panorama)
 ├── src/
 │   ├── config.py              # código INEP da escola, pastas e tipos de base
 │   ├── ingestion/
-│   │   └── upload_bases.py    # página de upload das bases
+│   │   └── upload_bases.py    # página "Atualizar dados" (upload das bases)
 │   ├── processing/
 │   │   ├── etl_ideb.py        # tratamento de cada base
-│   │   └── utils.py           # funções comuns do tratamento
+│   │   ├── schemas.py         # validação dos dados tratados (pandera)
+│   │   ├── utils.py           # funções comuns do tratamento
+│   │   └── dicionario_colunas.csv
 │   ├── models/
-│   │   └── predictor.py       # modelo preditivo
+│   │   └── predictor.py       # modelo preditivo do IDEB
 │   └── components/
-│       ├── sidebar.py         # barra lateral
-│       └── charts.py          # gráficos Plotly
+│       ├── painel.py          # página "Painel da escola"
+│       ├── sidebar.py         # filtros da barra lateral
+│       ├── dados.py           # séries, indicadores-chave e frases (sem Streamlit)
+│       ├── charts.py          # gráficos Plotly
+│       ├── estilos.py         # identidade visual: CSS, ícones, cartões e destaque
+│       ├── projecao.py        # estimativa do próximo ciclo
+│       ├── relatorio.py       # exportação em Excel e PDF
+│       └── rotulos.py         # nomes, cores e marcos usados nos gráficos
 ├── tests/                     # testes (pytest + pandera)
-├── app.py                     # ponto de entrada do dashboard
+├── app.py                     # ponto de entrada: menu com as duas páginas
 ├── Dockerfile
 ├── docker-compose.yml
 └── requirements.txt
@@ -88,26 +97,66 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
+### O que abre
+
+Qualquer uma das opções abre o `app.py`, que reúne as duas páginas do projeto
+num menu na barra lateral:
+
+- **Painel da escola**: indicadores-chave, evolução do IDEB, fatores associados
+  (SAEB, fluxo, tempo e turma, INSE), estimativa experimental do próximo ciclo e
+  exportação em Excel e PDF. Os filtros de período, etapa e comparações ficam na barra lateral.
+- **Atualizar dados**: página de upload das bases do INEP (ver
+  [Como atualizar os dados](#como-atualizar-os-dados)).
+
+O painel lê os Parquet de `data/processed/` (`ideb`, `rendimento`, `tdi`, `had`,
+`atu`, `inse`, `censo` e `escolas/ideb`). Se a pasta estiver vazia, ele avisa e
+indica a página **Atualizar dados**. Quando um Parquet muda, o painel relê os
+dados sozinho, sem precisar reiniciar.
+
 ### Rodar os testes
 
 ```bash
 pytest
 ```
 
+Os testes não precisam do Streamlit aberto nem dos dados reais.
+
 ## Como atualizar os dados
 
 As bases do INEP são publicadas uma vez por ano, então a atualização é feita
-pela página de upload do dashboard:
+pela página **Atualizar dados** do app (menu na barra lateral):
 
 1. Baixe o arquivo da base no portal de
    [Dados Abertos do INEP](https://www.gov.br/inep/pt-br/acesso-a-informacao/dados-abertos).
-2. No dashboard, abra a página de upload, escolha o tipo de base e o ano e envie o arquivo.
-3. O sistema confere se aquela edição já existe. Se for nova, salva o arquivo
-   original em `data/raw/<tipo>/<ano>/`, faz o tratamento e atualiza o Parquet
-   em `data/processed/`.
+2. No app, abra **Atualizar dados**, escolha o tipo da base (IDEB, Taxa de
+   Rendimento Escolar, TDI, INSE, HAD, ATU, Censo ou SAEB) e o ano, e envie o
+   arquivo (`.csv`, `.xlsx` ou `.xls`, um por vez).
+3. Clique em **Processar Upload**. O sistema confere se aquela edição já existe.
+   Se for nova, salva o arquivo original em `data/raw/<tipo>/<ano>/`, faz o
+   tratamento e atualiza o Parquet em `data/processed/`.
+4. Volte ao **Painel da escola**: ele relê os dados sozinho, sem reiniciar o app.
 
-Os arquivos brutos não vão para o GitHub porque são grandes (os microdados do
-Censo têm centenas de MB). Cada pessoa do grupo guarda os seus em `data/raw/`.
+Se a edição já existir, o sistema avisa e não sobrescreve. Para substituir,
+apague antes o arquivo antigo em `data/raw/<tipo>/<ano>/`.
+
+### Censo Escolar (envio em .zip)
+
+Os microdados do Censo têm centenas de MB e passam do limite de upload do
+Streamlit (200 MB). Por isso, para o Censo:
+
+- compacte o `.csv` dos microdados num `.zip` e envie o `.zip` (o `.csv` direto também é aceito);
+- o sistema descompacta e guarda só as colunas usadas pelo projeto
+  (identificação da escola, infraestrutura, matrículas, docentes e turmas),
+  salvando em `data/raw/censo/<ano>/censo_<ano>.csv`;
+- se faltar alguma coluna esperada, o envio é recusado e as colunas ausentes são listadas.
+
+### Observações
+
+- O painel usa as notas do SAEB que vêm no arquivo do **IDEB**. A base do SAEB
+  enviada à parte é anonimizada e não permite isolar a escola, então ela é
+  tratada e guardada, mas não aparece no painel.
+- Os arquivos brutos não vão para o GitHub porque são grandes. Cada pessoa do
+  grupo guarda os seus em `data/raw/`.
 
 ## Como contribuir (para o grupo)
 
