@@ -49,7 +49,7 @@ COLUNAS_ESPERADAS_CENSO = [
     "SG_UF", "CO_UF", "TP_DEPENDENCIA", "TP_LOCALIZACAO",
     # Infraestrutura e recursos escolares
     "IN_AGUA_POTAVEL", "IN_ENERGIA_REDE_PUBLICA", "IN_ESGOTO_REDE_PUBLICA",
-    "IN_LIXO_SERVICO_COLETA", "IN_ALMOXARIFADO", "IN_AREA_VERDE", "IN_AREA_PLANTIO",
+    "IN_LIXO_SERVICO_COLETA", "IN_ALMOXARIFADO", "IN_AREA_VERDE",
     "IN_AUDITORIO", "IN_BIBLIOTECA", "IN_COZINHA", "IN_DESPENSA", "IN_REFEITORIO",
     "IN_LABORATORIO_CIENCIAS", "IN_LABORATORIO_INFORMATICA", "IN_QUADRA_ESPORTES",
     "IN_PARQUE_INFANTIL", "IN_SALA_ATENDIMENTO_ESPECIAL", "IN_ACESSIBILIDADE_CORRIMAO",
@@ -317,21 +317,21 @@ def render_pagina_upload() -> None:
                                     break
                                 f.write(chunk)
 
-                        # Chama o procedimento de tratamento em src/processing/etl_ideb.py se aplicável
-                        if tipo_interno in TIPOS_ETL:
-                            df_longo = atualizar_base(
-                                tipo=tipo_interno,
-                                caminho=caminho_arquivo_bruto,
-                                ano=int(ano)
-                            )
-                            st.success(
-                                f"Base **{categoria_label} ({ano})** salva e processada com sucesso! "
-                                f"({len(df_longo)} registros atualizados em `data/processed/`)."
-                            )
-                        else:
-                            st.success(
-                                f"Arquivo **{categoria_label} ({ano})** validado e salvo em `{caminho_arquivo_bruto}`!"
-                            )
+                    # Chama o procedimento de tratamento em src/processing/etl_ideb.py se aplicável
+                    if tipo_interno in TIPOS_ETL:
+                        df_longo = atualizar_base(
+                            tipo=tipo_interno,
+                            caminho=caminho_arquivo_bruto,
+                            ano=int(ano)
+                        )
+                        st.success(
+                            f"Base **{categoria_label} ({ano})** salva e processada com sucesso! "
+                            f"({len(df_longo)} registros atualizados em `data/processed/`)."
+                        )
+                    else:
+                        st.success(
+                            f"Arquivo **{categoria_label} ({ano})** validado e salvo em `{caminho_arquivo_bruto}`!"
+                        )
 
             except ValueError as ve:
                 if caminho_arquivo_bruto.exists():
