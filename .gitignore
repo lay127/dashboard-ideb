@@ -1,6 +1,8 @@
 # Bases brutas do INEP (arquivos grandes, ficam só na máquina/servidor)
 data/raw/*
 !data/raw/.gitkeep
+# escola escolhida na página "Atualizar dados" (sem o arquivo, vale a E.M. David Finlay)
+data/escola_selecionada.json
 
 # Python
 __pycache__/

@@ -31,22 +31,31 @@ FEATURES_ENXUTAS_PADRAO = (
 )
 
 
+def features_da_etapa(etapa: str = "anos_iniciais") -> tuple[str, ...]:
+    """Mesmo conjunto enxuto de indicadores, na etapa do IDEB escolhida (anos iniciais, anos finais, ensino médio)."""
+    return tuple(f.replace("__anos_iniciais", f"__{etapa}") for f in FEATURES_ENXUTAS_PADRAO)
+
+
 def carregar_base_escolar(
     pasta_parquet: str | Path = PASTA_PROCESSED_PADRAO,
     caminho_dicionario: str | Path = CAMINHO_DICIONARIO_PADRAO,
-    features_selecionadas: tuple[str, ...] | list[str] = FEATURES_ENXUTAS_PADRAO,
+    features_selecionadas: tuple[str, ...] | list[str] | None = None,
     min_cobertura: float = 0.8,
+    etapa: str = "anos_iniciais",
 ) -> tuple[pd.DataFrame, pd.Series]:
     """
     Lê os arquivos .parquet em data/processed/, filtra apenas nivel == 'escola',
     valida os indicadores pelo src/processing/dicionario_colunas.csv e aplica redução
     de dimensionalidade mantendo apenas os indicadores históricos selecionados com boa cobertura.
+    etapa: etapa do IDEB a prever (anos_iniciais, anos_finais ou ensino_medio).
     """
+    if features_selecionadas is None:
+        features_selecionadas = features_da_etapa(etapa)
     pasta = Path(pasta_parquet)
     dicionario = pd.read_csv(caminho_dicionario)
 
     # Nomes base válidos no dicionário (sem sufixo de etapa, como aparecem na coluna 'indicador' do parquet)
-    sufixos_etapa = ("_total", "_anos_iniciais", "_anos_finais", "_5ano")
+    sufixos_etapa = ("_total", "_anos_iniciais", "_anos_finais", "_5ano", "_ensino_medio")
     indicadores_base_validos = set()
     for nome in dicionario["nome_coluna"].dropna():
         base_nome = nome
@@ -83,11 +92,11 @@ def carregar_base_escolar(
 
     longo = pd.concat(registros_escola, ignore_index=True)
 
-    # 2. Extração da variável-alvo: IDEB observado (Anos Iniciais)
+    # 2. Extração da variável-alvo: IDEB observado da etapa escolhida
     alvo_df = longo[
         (longo["base"] == "ideb")
         & (longo["indicador"] == "ideb")
-        & (longo["etapa"] == "anos_iniciais")
+        & (longo["etapa"] == etapa)
     ][["ano", "valor"]].rename(columns={"valor": "target_ideb"})
 
     alvo_df = alvo_df.drop_duplicates(subset=["ano"]).sort_values("ano")
@@ -140,16 +149,18 @@ def carregar_base_escolar(
 def treinar_modelo_ideb(
     pasta_parquet: str | Path = PASTA_PROCESSED_PADRAO,
     caminho_dicionario: str | Path = CAMINHO_DICIONARIO_PADRAO,
-    features_selecionadas: tuple[str, ...] | list[str] = FEATURES_ENXUTAS_PADRAO,
+    features_selecionadas: tuple[str, ...] | list[str] | None = None,
     usar_regularizacao_ridge: bool = False,
+    etapa: str = "anos_iniciais",
 ) -> dict:
     """
-    Treina e avalia o modelo de regressão linear enxuto para prever o IDEB da escola.
+    Treina e avalia o modelo de regressão linear enxuto para prever o IDEB da escola (na etapa escolhida).
     """
     X, y = carregar_base_escolar(
         pasta_parquet=pasta_parquet,
         caminho_dicionario=caminho_dicionario,
         features_selecionadas=features_selecionadas,
+        etapa=etapa,
     )
 
     anos = X["ano"]

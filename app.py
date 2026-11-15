@@ -1,7 +1,11 @@
 """Ponto de entrada: `streamlit run app.py`."""
 import streamlit as st
 
-st.set_page_config(page_title="Painel IDEB · E.M. David Finlay", page_icon="📊", layout="wide")
+from src import escola_alvo
+
+_alvo = escola_alvo.atual()
+_nome_aba = _alvo.nome_escola if _alvo.eh_padrao else _alvo.titulo
+st.set_page_config(page_title=f"Painel IDEB · {_nome_aba}", page_icon="📊", layout="wide")
 
 from src.components.estilos import injetar_css  # noqa: E402  (depois do set_page_config)
 

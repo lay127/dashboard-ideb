@@ -6,9 +6,16 @@ from datetime import date
 
 import pandas as pd
 
+from src import escola_alvo
 from src.components.dados import Kpi, fmt
 
-TITULO = "Escola Municipal David Finlay - Nova Lima (MG)"
+
+def titulo() -> str:
+    """'Escola Municipal David Finlay - Nova Lima (MG)' (ou a escola escolhida no painel)."""
+    alvo = escola_alvo.atual()
+    return f"{alvo.titulo} - {alvo.nome_municipio} ({alvo.uf})"
+
+
 FONTES = "Fonte: INEP (IDEB, SAEB, Censo Escolar, indicadores educacionais, INSE). Dados públicos agregados por escola."
 
 
@@ -29,7 +36,7 @@ def gerar_xlsx(tabelas: dict[str, pd.DataFrame], leituras: list[str], descricao:
     wb = Workbook()
     ws = wb.active
     ws.title = "Resumo"
-    ws["A1"] = TITULO
+    ws["A1"] = titulo()
     ws["A1"].font = Font(bold=True, size=14)
     ws["A2"] = descricao
     ws["A3"] = f"Gerado em {date.today():%d/%m/%Y}"
@@ -74,7 +81,7 @@ def gerar_pdf(kpis: list[Kpi], leituras: list[str], descricao: str, aviso_projec
     pdf.set_x(18)
 
     pdf.set_font("Helvetica", "B", 17)
-    pdf.cell(0, 9, _texto_pdf(TITULO), new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 9, _texto_pdf(titulo()), new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", "", 10)
     pdf.set_text_color(107, 106, 102)
     pdf.cell(0, 6, _texto_pdf(f"{descricao}  |  gerado em {date.today():%d/%m/%Y}"), new_x="LMARGIN", new_y="NEXT")

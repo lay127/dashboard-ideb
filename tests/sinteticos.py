@@ -60,15 +60,21 @@ def inse2019(path):
     dados=[[31012769,"EM DAVID FINLAY",31,"Minas Gerais",3144805,"Nova Lima",2,3,1,36,5.73,"Nível VI",0,2.63,3.04,14.78,9.11,30.16,32.39,7.89]]
     escrever(path,[cab]+dados,aba="INSE_2019")
 
-def ideb(path):
+def ideb(path, etapa="anos_iniciais", ideb_escola=6.1):
+    """Arquivo do IDEB por escola. O INEP publica um por etapa (aba e colunas de aprovação mudam)."""
     anos=[2005,2007,2019,2021,2023]
     lab=["Sigla da UF","Código do Município","Nome do Município","Código da Escola","Nome da Escola","Rede"]
     meio=[None]*6; sub=[None]*6
-    # bloco aprovação: 7 colunas por ano (1º ao 5º + 1º..5º + Indicador de Rendimento)
+    series = {"anos_iniciais": ["1º ao 5º ano","1º","2º","3º","4º","5º"],
+              "anos_finais": ["6º ao 9º ano","6º","7º","8º","9º","Total"],
+              "ensino_medio": ["Total","1ª série","2ª série","3ª série","4ª série","Não-seriado"]}[etapa]
+    aba = {"anos_iniciais": "IDEB_Escolas (Anos_Iniciais)", "anos_finais": "IDEB_Escolas (Anos_Finais)",
+           "ensino_medio": "IDEB_Escolas (Ensino_Medio)"}[etapa]
+    # bloco aprovação: 7 colunas por ano (total da etapa + séries + Indicador de Rendimento)
     for a in anos:
         lab+= [f"Taxa de Aprovação - {a}"]+[None]*6
         meio+= [None]*7
-        sub+= ["1º ao 5º ano","1º","2º","3º","4º","5º","Indicador de Rendimento (P)"]
+        sub+= series+["Indicador de Rendimento (P)"]
     for a in anos:
         lab+= [f"Nota SAEB - {a}"]+[None]*2; meio+=["Matemática","Língua Portuguesa","Nota Média Padronizada (N)"]; sub+=[None]*3
     for a in anos:
@@ -82,7 +88,7 @@ def ideb(path):
         for a in anos: l+=[base]
         for a in anos[1:]: l+=[5.0]
         return l
-    escrever(path, TIT("Indicadores educacionais compostos por: Taxa de Aprovação, SAEB e IDEB")+[lab,meio,sub]+[linha("MG",3144805,31012769,6.1),linha("MG",3106200,31000001,5.0),linha("RO",1100205,11000058,4.0)], aba="IDEB_Escolas (Anos_Iniciais)")
+    escrever(path, TIT("Indicadores educacionais compostos por: Taxa de Aprovação, SAEB e IDEB")+[lab,meio,sub]+[linha("MG",3144805,31012769,ideb_escola),linha("MG",3106200,31000001,5.0),linha("RO",1100205,11000058,4.0)], aba=aba)
 
 
 # --- Layouts reais encontrados nas bases (out/2026) ---------------------------------

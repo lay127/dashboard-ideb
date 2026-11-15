@@ -23,8 +23,18 @@ from src.components.rotulos import (
     MUNICIPIO,
     NIVEIS,
     ROMANOS,
+    ROTULOS_CURTOS,
     ROTULOS_NIVEL,
 )
+from src import escola_alvo
+
+
+def _nome_mun() -> str:
+    return ROTULOS_CURTOS[MUNICIPIO]
+
+
+def _nome_uf() -> str:
+    return ROTULOS_CURTOS[ESTADO]
 
 NOMES_BASES = ("ideb", "rendimento", "tdi", "had", "atu", "inse", "censo")
 COLUNAS = ["ano", "nivel", "etapa", "indicador", "valor", "fonte"]
@@ -46,15 +56,50 @@ def assinatura_pasta(pasta: str | Path) -> tuple:
     """Muda sempre que um Parquet é atualizado (usada para renovar o cache do Streamlit)."""
     pasta = Path(pasta)
     arqs = [pasta / f"{n}.parquet" for n in NOMES_BASES] + [pasta / "escolas" / "ideb.parquet"]
-    return tuple((a.name, a.stat().st_mtime_ns if a.exists() else 0) for a in arqs)
+    return tuple((a.name, a.stat().st_mtime_ns if a.exists() else 0) for a in arqs) + \
+        (("escola", escola_alvo.assinatura()),)
 
 
-def carregar_panorama_ideb(pasta: str | Path) -> pd.DataFrame:
-    """IDEB de todas as escolas de MG (data/processed/escolas/ideb.parquet), só as colunas usadas."""
+def carregar_panorama_ideb(pasta: str | Path, alvo: escola_alvo.EscolaAlvo | None = None) -> pd.DataFrame:
+    """IDEB de todas as escolas do estado da escola analisada (data/processed/escolas/ideb.parquet)."""
+    colunas = ["ano", "ideb", "dependencia", "is_escola", "etapa_ideb"]
     arq = Path(pasta) / "escolas" / "ideb.parquet"
     if not arq.exists():
-        return pd.DataFrame(columns=["ano", "ideb", "dependencia", "is_escola"])
-    return pd.read_parquet(arq, columns=["ano", "ideb", "dependencia", "is_escola"])
+        return pd.DataFrame(columns=colunas)
+    alvo = alvo or escola_alvo.atual()
+    import pyarrow.parquet as pq
+    existentes = set(pq.read_schema(arq).names)
+    ler = ["ano", "ideb", "dependencia", "cod_escola", "cod_municipio"] + (["etapa_ideb"] if "etapa_ideb" in existentes else [])
+    d = pd.read_parquet(arq, columns=ler)
+    d = d[d["cod_municipio"].astype(str).str.startswith(alvo.cod_uf)].copy()
+    d["is_escola"] = d["cod_escola"].astype(str) == alvo.cod_escola
+    d["etapa_ideb"] = d["etapa_ideb"].fillna("anos_iniciais") if "etapa_ideb" in d.columns else "anos_iniciais"
+    return d[colunas].reset_index(drop=True)
+
+
+# --------------------------------------------------------------------------------------
+# Etapas disponíveis
+# --------------------------------------------------------------------------------------
+_ORDEM_ETAPAS = ("anos_iniciais", "5_ano", "anos_finais", "ensino_medio", "fundamental")
+
+
+def etapas_ideb(bases: dict[str, pd.DataFrame]) -> list[str]:
+    """Etapas do IDEB com resultado da escola (anos iniciais, anos finais, ensino médio)."""
+    d = bases.get("ideb")
+    if d is None or d.empty:
+        return []
+    tem = set(d.loc[(d["nivel"] == ESCOLA) & (d["indicador"] == "ideb"), "etapa"])
+    return [e for e in ("anos_iniciais", "anos_finais", "ensino_medio") if e in tem]
+
+
+def etapas_indicadores(bases: dict[str, pd.DataFrame]) -> list[str]:
+    """Etapas com dado da escola em aprovação, distorção, horas-aula ou alunos por turma."""
+    tem = set()
+    for nome in ("rendimento", "tdi", "had", "atu"):
+        d = bases.get(nome)
+        if d is not None and len(d):
+            tem |= set(d.loc[d["nivel"] == ESCOLA, "etapa"])
+    return [e for e in _ORDEM_ETAPAS if e in tem]
 
 
 # --------------------------------------------------------------------------------------
@@ -145,8 +190,8 @@ class Kpi:
 
 # rótulo, base, indicador, etapa ("etapa" = a escolhida no filtro), sufixo, melhor, ajuda
 _KPIS = (
-    ("IDEB", "ideb", "ideb", "anos_iniciais", "", "mais",
-     "Índice de 0 a 10 que combina a nota no SAEB e a aprovação dos alunos (anos iniciais). "
+    ("IDEB", "ideb", "ideb", "etapa_ideb", "", "mais",
+     "Índice de 0 a 10 que combina a nota no SAEB e a aprovação dos alunos da etapa escolhida. "
      "Divulgado de dois em dois anos."),
     ("Aprovação", "rendimento", "taxa_aprovacao", "etapa", "%", "mais",
      "Percentual de alunos aprovados no fim do ano letivo."),
@@ -160,10 +205,12 @@ _KPIS = (
 _COR_DELTA = {"mais": "normal", "menos": "inverse", "neutro": "off"}
 
 
-def montar_kpis(bases: dict[str, pd.DataFrame], etapa: str, ano_fim: int) -> list[Kpi]:
+def montar_kpis(bases: dict[str, pd.DataFrame], etapa: str, ano_fim: int,
+                etapa_ideb: str = "anos_iniciais") -> list[Kpi]:
     kpis = []
     for rotulo, base, ind, etapa_fixa, sufixo, melhor, ajuda in _KPIS:
-        w = serie(bases.get(base), ind, etapa if etapa_fixa == "etapa" else etapa_fixa, (0, ano_fim))
+        et = {"etapa": etapa, "etapa_ideb": etapa_ideb}.get(etapa_fixa, etapa_fixa)
+        w = serie(bases.get(base), ind, et, (0, ano_fim))
         ano, v = ultimo_valor(w)
         if ano is None:
             kpis.append(Kpi(rotulo, "–", None, "off", ajuda, "Sem dados neste período"))
@@ -175,7 +222,7 @@ def montar_kpis(bases: dict[str, pd.DataFrame], etapa: str, ano_fim: int) -> lis
             delta = f"{fmt_delta(dif)}{sufixo.replace('%', ' p.p.')} vs {ano_ant}" if dif else f"0,0 vs {ano_ant}"
         cor = _COR_DELTA[melhor] if delta and not delta.startswith("0,0") else "off"
         nl, mg = valor_em(w, ano, MUNICIPIO), valor_em(w, ano, ESTADO)
-        comp = f"Nova Lima {fmt(nl, 1, sufixo)} · MG {fmt(mg, 1, sufixo)}"
+        comp = f"{_nome_mun()} {fmt(nl, 1, sufixo)} · {_nome_uf()} {fmt(mg, 1, sufixo)}"
         kpis.append(Kpi(f"{rotulo} · {ano}", fmt(v, 1, sufixo), delta, cor, ajuda, comp))
     return kpis
 
@@ -189,7 +236,7 @@ def frase_comparacao(w: pd.DataFrame, abertura: str, casas: int = 1, sufixo: str
     if ano is None:
         return "Sem dados no período escolhido."
     partes = []
-    for col, nome in ((MUNICIPIO, "Nova Lima"), (ESTADO, "MG")):
+    for col, nome in ((MUNICIPIO, _nome_mun()), (ESTADO, _nome_uf())):
         ref = valor_em(w, ano, col)
         if pd.notna(ref):
             partes.append(f"{_relacao(v, ref)} de {nome} ({fmt(ref, casas, sufixo)})")
@@ -197,8 +244,8 @@ def frase_comparacao(w: pd.DataFrame, abertura: str, casas: int = 1, sufixo: str
     return texto + (": " + " e ".join(partes) + "." if partes else ".")
 
 
-def resposta_meta(bases: dict[str, pd.DataFrame], periodo: tuple[int, int]) -> str:
-    dm = diferenca_meta(bases, periodo)
+def resposta_meta(bases: dict[str, pd.DataFrame], periodo: tuple[int, int], etapa_ideb: str = "anos_iniciais") -> str:
+    dm = diferenca_meta(bases, periodo, etapa_ideb)
     if dm.empty:
         return "Não há meta do IDEB definida no período escolhido."
     abaixo = [int(a) for a in dm.index[dm["diferenca"] < 0]]
@@ -211,10 +258,11 @@ def resposta_meta(bases: dict[str, pd.DataFrame], periodo: tuple[int, int]) -> s
 # --------------------------------------------------------------------------------------
 # IDEB e metas
 # --------------------------------------------------------------------------------------
-def diferenca_meta(bases: dict[str, pd.DataFrame], periodo: tuple[int, int]) -> pd.DataFrame:
+def diferenca_meta(bases: dict[str, pd.DataFrame], periodo: tuple[int, int],
+                   etapa_ideb: str = "anos_iniciais") -> pd.DataFrame:
     """Resultado da escola menos a meta, nos ciclos em que há meta."""
-    ideb = serie(bases.get("ideb"), "ideb", "anos_iniciais", periodo)[ESCOLA]
-    meta = serie(bases.get("ideb"), "meta_ideb", "anos_iniciais", periodo)[ESCOLA]
+    ideb = serie(bases.get("ideb"), "ideb", etapa_ideb, periodo)[ESCOLA]
+    meta = serie(bases.get("ideb"), "meta_ideb", etapa_ideb, periodo)[ESCOLA]
     t = pd.DataFrame({"ideb": ideb, "meta": meta}).dropna()
     t["diferenca"] = (t["ideb"].round(1) - t["meta"].round(1)).round(1)
     t.index.name = "ano"
@@ -226,16 +274,18 @@ def _relacao(v: float, ref: float) -> str:
     return "acima" if d > 0.05 else "abaixo" if d < -0.05 else "no mesmo nível"
 
 
-def leituras(bases: dict[str, pd.DataFrame], etapa: str, periodo: tuple[int, int]) -> list[str]:
+def leituras(bases: dict[str, pd.DataFrame], etapa: str, periodo: tuple[int, int],
+             etapa_ideb: str = "anos_iniciais") -> list[str]:
     """Frases do 'Em resumo', calculadas a partir dos dados (nada escrito à mão com número)."""
     frases: list[str] = []
-    ideb = serie(bases.get("ideb"), "ideb", "anos_iniciais", periodo)
+    ideb = serie(bases.get("ideb"), "ideb", etapa_ideb, periodo)
     ano, v = ultimo_valor(ideb)
     if ano is None:
         return ["Ainda não há dados do IDEB no período escolhido."]
 
     comp = []
-    for col, nome in ((MUNICIPIO, "a rede municipal de Nova Lima"), (ESTADO, "a média das escolas municipais de MG")):
+    for col, nome in ((MUNICIPIO, f"a rede municipal de {_nome_mun()}"),
+                      (ESTADO, f"a média das escolas municipais de {_nome_uf()}")):
         ref = valor_em(ideb, ano, col)
         if pd.notna(ref):
             rel = _relacao(v, ref)
@@ -253,7 +303,7 @@ def leituras(bases: dict[str, pd.DataFrame], etapa: str, periodo: tuple[int, int
         trecho = f"Em relação a {ano_ant} ({fmt(ant)}), o IDEB {movimento}" + (f" {fmt(abs(dif))}." if dif else ".")
     frases.append(f"{trecho} O melhor resultado do período foi {fmt(s.max())}, em {_lista_anos(melhor.index)}.".strip())
 
-    dm = diferenca_meta(bases, periodo)
+    dm = diferenca_meta(bases, periodo, etapa_ideb)
     if len(dm):
         atingiu = int((dm["diferenca"] >= 0).sum())
         frases.append(
@@ -261,7 +311,7 @@ def leituras(bases: dict[str, pd.DataFrame], etapa: str, periodo: tuple[int, int
             f"({dm.index.min()}–{dm.index.max()})."
         )
 
-    p = _validos(serie(bases.get("ideb"), "indicador_rendimento_p", "anos_iniciais", periodo)).tail(3)
+    p = _validos(serie(bases.get("ideb"), "indicador_rendimento_p", etapa_ideb, periodo)).tail(3)
     if len(p) == 3 and p.min() >= 0.98:
         frases.append(
             f"Nos três últimos ciclos ({p.index[0]}–{p.index[-1]}) o rendimento escolar ficou acima de 98%: "
@@ -273,6 +323,8 @@ def leituras(bases: dict[str, pd.DataFrame], etapa: str, periodo: tuple[int, int
             "melhorar o fluxo escolar também eleva o IDEB."
         )
 
+    if not escola_alvo.atual().eh_padrao:  # o tempo integral (jul/2022) é um marco só da David Finlay
+        return frases
     had = serie(bases.get("had"), "had", etapa, periodo)
     ano_h, vh = ultimo_valor(had)
     antes = _validos(had)
@@ -285,13 +337,14 @@ def leituras(bases: dict[str, pd.DataFrame], etapa: str, periodo: tuple[int, int
     return frases
 
 
-def composicao_ideb(bases: dict[str, pd.DataFrame], periodo: tuple[int, int]) -> pd.DataFrame:
+def composicao_ideb(bases: dict[str, pd.DataFrame], periodo: tuple[int, int],
+                    etapa_ideb: str = "anos_iniciais") -> pd.DataFrame:
     """IDEB = nota padronizada do SAEB (N) x indicador de rendimento (P). Só a escola."""
     d = bases.get("ideb")
     t = pd.DataFrame({
-        "IDEB": serie(d, "ideb", "anos_iniciais", periodo)[ESCOLA],
-        "Nota padronizada do SAEB (N)": serie(d, "saeb_nota_padronizada", "anos_iniciais", periodo)[ESCOLA],
-        "Rendimento (P)": serie(d, "indicador_rendimento_p", "anos_iniciais", periodo)[ESCOLA],
+        "IDEB": serie(d, "ideb", etapa_ideb, periodo)[ESCOLA],
+        "Nota padronizada do SAEB (N)": serie(d, "saeb_nota_padronizada", etapa_ideb, periodo)[ESCOLA],
+        "Rendimento (P)": serie(d, "indicador_rendimento_p", etapa_ideb, periodo)[ESCOLA],
     }).dropna(how="all")
     t.index.name = "Ano"
     return t
@@ -300,11 +353,12 @@ def composicao_ideb(bases: dict[str, pd.DataFrame], periodo: tuple[int, int]) ->
 # --------------------------------------------------------------------------------------
 # SAEB (vem do arquivo do IDEB, que traz a nota da escola em todos os ciclos)
 # --------------------------------------------------------------------------------------
-def notas_saeb(bases: dict[str, pd.DataFrame], periodo: tuple[int, int]) -> dict[str, pd.DataFrame]:
+def notas_saeb(bases: dict[str, pd.DataFrame], periodo: tuple[int, int],
+               etapa_ideb: str = "anos_iniciais") -> dict[str, pd.DataFrame]:
     d = bases.get("ideb")
     return {
-        "Língua Portuguesa": serie(d, "saeb_nota_lp", "anos_iniciais", periodo),
-        "Matemática": serie(d, "saeb_nota_mt", "anos_iniciais", periodo),
+        "Língua Portuguesa": serie(d, "saeb_nota_lp", etapa_ideb, periodo),
+        "Matemática": serie(d, "saeb_nota_mt", etapa_ideb, periodo),
     }
 
 
@@ -316,8 +370,8 @@ def mensagem_saeb(notas: dict[str, pd.DataFrame]) -> str:
     vmt = valor_em(mt, ano, ESCOLA)
     mg_lp, mg_mt = valor_em(lp, ano, ESTADO), valor_em(mt, ano, ESTADO)
     return (
-        f"Em {ano}, a nota média da escola foi {fmt(vlp, 0)} em Português (MG: {fmt(mg_lp, 0)}) "
-        f"e {fmt(vmt, 0)} em Matemática (MG: {fmt(mg_mt, 0)})"
+        f"Em {ano}, a nota média da escola foi {fmt(vlp, 0)} em Português ({_nome_uf()}: {fmt(mg_lp, 0)}) "
+        f"e {fmt(vmt, 0)} em Matemática ({_nome_uf()}: {fmt(mg_mt, 0)})"
     )
 
 
@@ -345,7 +399,7 @@ def mensagem_inse(series: dict[str, pd.DataFrame]) -> str:
     base = f"Na edição {ano} do INSE, o nível socioeconômico das famílias da escola ({fmt(v)}) "
     if pd.isna(mg):
         return base + "foi calculado"
-    return base + f"ficou {_relacao(v, mg)} da média das escolas municipais de MG ({fmt(mg)})"
+    return base + f"ficou {_relacao(v, mg)} da média das escolas municipais de {_nome_uf()} ({fmt(mg)})"
 
 
 def edicoes_inse_com_niveis(bases: dict[str, pd.DataFrame]) -> list[int]:
@@ -373,9 +427,16 @@ def alunos_inse(bases: dict[str, pd.DataFrame], ano: int) -> float:
 # --------------------------------------------------------------------------------------
 # Panorama de MG (histograma do IDEB das escolas municipais)
 # --------------------------------------------------------------------------------------
-def panorama_mg(escolas: pd.DataFrame, ano: int) -> dict | None:
+def _da_etapa(escolas: pd.DataFrame, etapa_ideb: str) -> pd.DataFrame:
+    if "etapa_ideb" not in escolas.columns:
+        return escolas if etapa_ideb == "anos_iniciais" else escolas.iloc[0:0]
+    return escolas[escolas["etapa_ideb"].fillna("anos_iniciais") == etapa_ideb]
+
+
+def panorama_mg(escolas: pd.DataFrame, ano: int, etapa_ideb: str = "anos_iniciais") -> dict | None:
     if escolas is None or escolas.empty:
         return None
+    escolas = _da_etapa(escolas, etapa_ideb)
     d = escolas[(escolas["ano"] == ano) & (escolas["dependencia"] == "Municipal") & escolas["ideb"].notna()]
     nossa = escolas[(escolas["ano"] == ano) & (escolas["is_escola"] == True) & escolas["ideb"].notna()]  # noqa: E712
     if d.empty or nossa.empty:
@@ -390,9 +451,10 @@ def panorama_mg(escolas: pd.DataFrame, ano: int) -> dict | None:
     }
 
 
-def anos_panorama(escolas: pd.DataFrame) -> list[int]:
+def anos_panorama(escolas: pd.DataFrame, etapa_ideb: str = "anos_iniciais") -> list[int]:
     if escolas is None or escolas.empty:
         return []
+    escolas = _da_etapa(escolas, etapa_ideb)
     return sorted(escolas.loc[escolas["is_escola"] == True, "ano"].astype(int).unique().tolist())  # noqa: E712
 
 
@@ -435,7 +497,8 @@ def matriz_infra(bases: dict[str, pd.DataFrame], periodo: tuple[int, int]) -> pd
 # --------------------------------------------------------------------------------------
 # Tabelas (aba "Dados" e relatório em Excel)
 # --------------------------------------------------------------------------------------
-def tabelas(bases: dict[str, pd.DataFrame], etapa: str, periodo: tuple[int, int]) -> dict[str, pd.DataFrame]:
+def tabelas(bases: dict[str, pd.DataFrame], etapa: str, periodo: tuple[int, int],
+            etapa_ideb: str = "anos_iniciais") -> dict[str, pd.DataFrame]:
     """Uma tabela por indicador: linhas = anos; colunas = escola, Nova Lima e MG (nomes legíveis)."""
     def renomear(w: pd.DataFrame) -> pd.DataFrame:
         t = w.rename(columns=ROTULOS_NIVEL)
@@ -444,10 +507,10 @@ def tabelas(bases: dict[str, pd.DataFrame], etapa: str, periodo: tuple[int, int]
 
     ideb = bases.get("ideb")
     saida = {
-        "IDEB": renomear(serie(ideb, "ideb", "anos_iniciais", periodo)),
-        "Meta do IDEB": renomear(serie(ideb, "meta_ideb", "anos_iniciais", periodo)),
-        "SAEB Português": renomear(serie(ideb, "saeb_nota_lp", "anos_iniciais", periodo)),
-        "SAEB Matemática": renomear(serie(ideb, "saeb_nota_mt", "anos_iniciais", periodo)),
+        "IDEB": renomear(serie(ideb, "ideb", etapa_ideb, periodo)),
+        "Meta do IDEB": renomear(serie(ideb, "meta_ideb", etapa_ideb, periodo)),
+        "SAEB Português": renomear(serie(ideb, "saeb_nota_lp", etapa_ideb, periodo)),
+        "SAEB Matemática": renomear(serie(ideb, "saeb_nota_mt", etapa_ideb, periodo)),
         "Aprovação (%)": renomear(serie(bases.get("rendimento"), "taxa_aprovacao", etapa, periodo)),
         "Reprovação (%)": renomear(serie(bases.get("rendimento"), "taxa_reprovacao", etapa, periodo)),
         "Abandono (%)": renomear(serie(bases.get("rendimento"), "taxa_abandono", etapa, periodo)),

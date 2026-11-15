@@ -16,11 +16,44 @@ ROTULOS_NIVEL = {
 # Nomes curtos para legendas e dicas dos gráficos (cabem em uma linha)
 ROTULOS_CURTOS = {ESCOLA: "Escola", MUNICIPIO: "Nova Lima", ESTADO: "MG"}
 
-# --- Etapas oferecidas no filtro (a escola só tem anos iniciais) ---------------------
+
+def aplicar_escola(alvo) -> None:
+    """Troca os nomes de escola, município e estado pelos da escola analisada (src/escola_alvo.py).
+
+    Os dicionários são alterados no lugar, para que todos os módulos que já os importaram
+    (gráficos, tabelas, frases) passem a usar os nomes novos.
+    """
+    if alvo.eh_padrao:
+        ROTULOS_NIVEL.update({ESCOLA: "Escola David Finlay", MUNICIPIO: "Rede municipal de Nova Lima",
+                              ESTADO: "Rede municipal de MG"})
+        ROTULOS_CURTOS.update({MUNICIPIO: "Nova Lima", ESTADO: "MG"})
+        return
+    ROTULOS_NIVEL.update({ESCOLA: alvo.titulo, MUNICIPIO: f"Rede municipal de {alvo.nome_municipio}",
+                          ESTADO: f"Rede municipal de {alvo.uf}"})
+    ROTULOS_CURTOS.update({MUNICIPIO: alvo.nome_municipio, ESTADO: alvo.uf})
+
+# --- Etapas oferecidas no filtro (o painel só mostra as que têm dados da escola) ------
 ROTULOS_ETAPA = {
     "anos_iniciais": "Anos iniciais (1º ao 5º ano)",
     "5_ano": "Somente o 5º ano",
+    "anos_finais": "Anos finais (6º ao 9º ano)",
+    "ensino_medio": "Ensino médio",
+    "fundamental": "Ensino fundamental (total)",
 }
+
+# --- IDEB: o INEP divulga um IDEB por etapa ------------------------------------------
+ETAPAS_IDEB = {
+    "anos_iniciais": "Anos iniciais (1º ao 5º ano)",
+    "anos_finais": "Anos finais (6º ao 9º ano)",
+    "ensino_medio": "Ensino médio",
+}
+# Série avaliada pelo SAEB em cada etapa do IDEB
+SERIE_SAEB = {"anos_iniciais": "5º ano", "anos_finais": "9º ano", "ensino_medio": "3ª série do ensino médio"}
+# Nota a partir da qual o Todos Pela Educação considera o aprendizado adequado: (Português, Matemática)
+REFERENCIA_SAEB = {"anos_iniciais": (200, 225), "anos_finais": (275, 300), "ensino_medio": (300, 350)}
+# Etapa dos outros indicadores que combina com cada etapa do IDEB (escolha inicial do filtro)
+ETAPA_INDICADORES_DO_IDEB = {"anos_iniciais": "anos_iniciais", "anos_finais": "anos_finais",
+                             "ensino_medio": "ensino_medio"}
 
 # --- Cores (azul = escola, laranja = Nova Lima, cinza = MG; verde = identidade; amarelo = metas) ---
 COR = {

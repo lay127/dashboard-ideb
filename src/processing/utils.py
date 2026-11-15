@@ -11,7 +11,10 @@ As planilhas do INEP têm título nas primeiras linhas e cabeçalho em 2 ou 3 n�
    ficam guardados em df.attrs["codigos_variaveis"] só para conferência;
 3. junta os níveis do cabeçalho num nome único ("Taxa de Aprovação | Ensino Fundamental | Total");
 4. renomeia só as colunas que estão no dicionario_colunas.csv (as demais são descartadas);
-5. já filtra Minas Gerais durante a leitura, para não carregar o Brasil inteiro na memória.
+5. já filtra o estado da escola analisada durante a leitura, para não carregar o Brasil
+   inteiro na memória.
+
+A escola analisada vem de src/escola_alvo.py (padrão: E.M. David Finlay, Nova Lima, MG).
 """
 from __future__ import annotations
 
@@ -23,12 +26,13 @@ from typing import Iterator
 
 import pandas as pd
 
-from src import config
+from src import config, escola_alvo
 
-# --- Constantes do projeto (definidas em src/config.py) ----------------------------
+# --- Escola padrão do projeto (src/config.py) ----------------------------------------
+# A escola analisada no momento pode ser outra: use escola_alvo.atual().
 COD_ESCOLA = str(config.CODIGO_INEP_ESCOLA)    # E.M. David Finlay
 COD_MUNICIPIO = str(config.CODIGO_MUNICIPIO)   # Nova Lima (código IBGE)
-PREFIXO_MG = COD_MUNICIPIO[:2]                 # código IBGE da UF (31 = MG)
+COLUNAS_RECORTE = ("is_escola", "is_municipio")
 
 DICIONARIO_PADRAO = Path(__file__).with_name("dicionario_colunas.csv")
 
@@ -139,11 +143,16 @@ def renomear_colunas(df: pd.DataFrame, tipo: str, dicionario: pd.DataFrame | Non
 
 
 # --- Leitura ---------------------------------------------------------------------
-def escolher_abas(caminho: Path) -> list[str]:
+# 1º dígito do código IBGE da UF -> região (nome da aba nos arquivos antigos, já normalizado)
+_REGIAO_DA_UF = {"1": "norte", "2": "nordeste", "3": "sudeste", "4": "sul", "5": "centro oeste"}
+
+
+def escolher_abas(caminho: Path, cod_uf: str | None = None) -> list[str]:
     """
-    Arquivos antigos (2007-2011) vêm uma aba por região: lê só 'Sudeste' (onde está MG).
-    Nos demais, lê a primeira aba que não seja dicionário.
+    Arquivos antigos (2007-2011) vêm uma aba por região: lê só a região do estado da escola
+    analisada ('Sudeste' para MG). Nos demais, lê a primeira aba que não seja dicionário.
     """
+    regiao = _REGIAO_DA_UF.get((cod_uf or escola_alvo.atual().cod_uf)[:1], "sudeste")
     ext = caminho.suffix.lower()
     if ext == ".csv":
         return [""]
@@ -158,7 +167,7 @@ def escolher_abas(caminho: Path) -> list[str]:
         abas = book.sheet_names()
         book.release_resources()
     for a in abas:
-        if normalizar(a) == "sudeste":
+        if normalizar(a) == regiao:
             return [a]
     for a in abas:
         if not normalizar(a).startswith("dicionario"):
@@ -275,14 +284,17 @@ def _montar_nomes(bloco: list[tuple]) -> list[str]:
     return nomes
 
 
-def ler_arquivo(caminho: str | Path, apenas_mg: bool = True) -> pd.DataFrame:
+def ler_arquivo(caminho: str | Path, apenas_uf: bool = True, cod_uf: str | None = None) -> pd.DataFrame:
     """
     Lê uma planilha do INEP e devolve um DataFrame de texto com o cabeçalho já montado.
-    Com apenas_mg=True mantém só as escolas de Minas Gerais (código do município começa com 31).
+    Com apenas_uf=True mantém só as escolas do estado da escola analisada (código IBGE da UF,
+    ex.: 31 = MG, que é o início do código do município e do código INEP da escola).
     """
     caminho = Path(caminho)
+    prefixo_uf = cod_uf or escola_alvo.atual().cod_uf
     quadros, titulo = [], ""
-    for aba in escolher_abas(caminho):
+    abas = escolher_abas(caminho, prefixo_uf)
+    for aba in abas:
         it = _iterar_linhas(caminho, aba)
         buffer = []
         for linha in it:
@@ -303,11 +315,11 @@ def ler_arquivo(caminho: str | Path, apenas_mg: bool = True) -> pd.DataFrame:
             cod_esc = limpar_codigo(l[pos_esc] if pos_esc < len(l) else None)
             if not re.fullmatch(r"\d{8}", cod_esc):
                 return False  # rodapé, notas, linhas vazias
-            if not apenas_mg:
+            if not apenas_uf:
                 return True
             if pos_mun is not None and pos_mun < len(l):
-                return limpar_codigo(l[pos_mun]).startswith(PREFIXO_MG)
-            return cod_esc.startswith(PREFIXO_MG)
+                return limpar_codigo(l[pos_mun]).startswith(prefixo_uf)
+            return cod_esc.startswith(prefixo_uf)
 
         resto = buffer[r_dados:]
         for l in resto:
@@ -321,6 +333,7 @@ def ler_arquivo(caminho: str | Path, apenas_mg: bool = True) -> pd.DataFrame:
         quadros.append(pd.DataFrame(dados, columns=nomes, dtype=object))
     saida = pd.concat(quadros, ignore_index=True)
     saida.attrs["titulo"] = titulo  # títulos acima do cabeçalho (normalizados), usados p/ conferir o tipo da base
+    saida.attrs["aba"] = " ".join(a for a in abas if a)  # nome da aba lida (ajuda a saber a etapa do IDEB)
     saida.attrs["codigos_variaveis"] = dict(zip(nomes, codigos))  # só para conferência
     return saida
 
@@ -375,19 +388,45 @@ def _unificar_nome_municipio(df: pd.DataFrame) -> pd.DataFrame:
 
 
 # --- Filtros e saída -------------------------------------------------------------
-def filtrar_escola(df: pd.DataFrame, cod_escola: str = COD_ESCOLA) -> pd.DataFrame:
+def filtrar_escola(df: pd.DataFrame, cod_escola: str | None = None) -> pd.DataFrame:
+    cod_escola = cod_escola or escola_alvo.atual().cod_escola
     return df[df["cod_escola"].map(limpar_codigo) == cod_escola]
 
 
-def filtrar_municipio(df: pd.DataFrame, cod_municipio: str = COD_MUNICIPIO) -> pd.DataFrame:
+def filtrar_municipio(df: pd.DataFrame, cod_municipio: str | None = None) -> pd.DataFrame:
+    cod_municipio = cod_municipio or escola_alvo.atual().cod_municipio
     return df[df["cod_municipio"].map(limpar_codigo) == cod_municipio]
 
 
-def marcar_recortes(df: pd.DataFrame) -> pd.DataFrame:
-    """Colunas booleanas que o dashboard usa para comparar escola x Nova Lima x MG."""
-    df = df.copy()
-    df["is_escola"] = df["cod_escola"] == COD_ESCOLA
-    df["is_nova_lima"] = df["cod_municipio"] == COD_MUNICIPIO
+_CODIGOS_UF = {cod for cod, _ in config.UFS.values()}
+
+
+def uf_das_linhas(df: pd.DataFrame) -> pd.Series:
+    """Código IBGE da UF de cada linha (coluna cod_uf ou início do cod_municipio).
+
+    Códigos anonimizados (SAEB pós-LGPD: municípios 60xxxxx-63xxxxx) não têm UF válida e viram
+    NaN: o arquivo já foi filtrado pelo estado na leitura, então essas linhas são tratadas como
+    do estado carregado.
+    """
+    if "cod_municipio" in df.columns:
+        uf = df["cod_municipio"].map(limpar_codigo).str[:2]
+    else:
+        uf = pd.Series("", index=df.index)
+    if "cod_uf" in df.columns:
+        uf = df["cod_uf"].map(limpar_codigo).where(lambda s: s != "", uf)
+    return uf.where(uf.isin(_CODIGOS_UF))
+
+
+def marcar_recortes(df: pd.DataFrame, alvo: escola_alvo.EscolaAlvo | None = None) -> pd.DataFrame:
+    """Colunas booleanas que o dashboard usa para comparar escola x município x estado.
+
+    is_escola = a escola analisada; is_municipio = escolas do município dela.
+    (is_nova_lima é o nome antigo de is_municipio e é descartado.)
+    """
+    alvo = alvo or escola_alvo.atual()
+    df = df.drop(columns=["is_nova_lima"], errors="ignore").copy()
+    df["is_escola"] = df["cod_escola"].map(limpar_codigo) == alvo.cod_escola
+    df["is_municipio"] = df["cod_municipio"].map(limpar_codigo) == alvo.cod_municipio
     return df
 
 
@@ -395,13 +434,29 @@ def salvar_parquet(df: pd.DataFrame, caminho: str | Path, chaves_ano: bool = Tru
     """
     Salva em Parquet. Se o arquivo já existe, troca só os anos presentes em df
     (reenviar uma edição não duplica linhas) e mantém os demais.
+    Nas tabelas de escolas (com cod_municipio) a troca é por ano E estado: enviar a base de
+    outro estado não apaga as escolas já carregadas dos demais.
     """
     caminho = Path(caminho)
     caminho.parent.mkdir(parents=True, exist_ok=True)
     if caminho.exists() and chaves_ano and "ano" in df.columns:
         antigo = pd.read_parquet(caminho)
-        antigo = antigo[~antigo["ano"].isin(df["ano"].unique())]
-        df = pd.concat([antigo, df], ignore_index=True)
+        trocar = antigo["ano"].isin(df["ano"].unique())
+        if "cod_municipio" in df.columns and "cod_municipio" in antigo.columns:
+            ufs = set(uf_das_linhas(df).fillna("??"))
+            trocar &= uf_das_linhas(antigo).fillna("??").isin(ufs)
+        if "etapa_ideb" in df.columns:  # IDEB: um arquivo por etapa; tabelas antigas eram só dos anos iniciais
+            etapa_antiga = antigo["etapa_ideb"] if "etapa_ideb" in antigo.columns else pd.Series(None, index=antigo.index)
+            antigo["etapa_ideb"] = etapa_antiga.fillna("anos_iniciais")
+            trocar &= antigo["etapa_ideb"].isin(df["etapa_ideb"].unique())
+        elif {"nivel", "etapa"} <= set(df.columns) and {"nivel", "etapa"} <= set(antigo.columns):
+            # formato longo: troca só os pares (ano, etapa) que vieram no arquivo novo
+            novos = set(zip(df["ano"].astype(int), df["etapa"]))
+            trocar = pd.Series([(int(a), e) in novos for a, e in zip(antigo["ano"], antigo["etapa"])],
+                               index=antigo.index)
+        df = pd.concat([antigo[~trocar], df], ignore_index=True)
+    if {"cod_escola", "cod_municipio"} <= set(df.columns):
+        df = marcar_recortes(df)  # marcações sempre da escola analisada no momento
     df = _unificar_nome_municipio(padronizar_textos(df))
     # garantia final: coluna de texto nunca sai com número misturado (o Parquet recusa)
     for c in df.columns:

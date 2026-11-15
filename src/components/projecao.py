@@ -24,12 +24,13 @@ def _rmse_media_simples(ideb: pd.Series) -> float:
     return float(np.sqrt(np.mean(np.square(erros))))
 
 
-def estimar_proximo_ciclo(bases: dict, pasta_parquet: str | Path, caminho_dicionario: str | Path) -> dict | None:
+def estimar_proximo_ciclo(bases: dict, pasta_parquet: str | Path, caminho_dicionario: str | Path,
+                          etapa_ideb: str = "anos_iniciais") -> dict | None:
     """Devolve a estimativa do IDEB do próximo ciclo ou None se não houver dados suficientes.
 
     Chaves: ano, estimado, baixo, alto, rmse, desvio, referencia, rmse_media_simples, confiavel, n_ciclos.
     """
-    ideb = serie(bases.get("ideb"), "ideb", "anos_iniciais")[ESCOLA].dropna()
+    ideb = serie(bases.get("ideb"), "ideb", etapa_ideb)[ESCOLA].dropna()
     if len(ideb) < 5:
         return None
 
@@ -37,9 +38,11 @@ def estimar_proximo_ciclo(bases: dict, pasta_parquet: str | Path, caminho_dicion
 
     try:
         resultado = treinar_modelo_ideb(
-            pasta_parquet=pasta_parquet, caminho_dicionario=caminho_dicionario, usar_regularizacao_ridge=True
+            pasta_parquet=pasta_parquet, caminho_dicionario=caminho_dicionario, usar_regularizacao_ridge=True,
+            etapa=etapa_ideb,
         )
-        X, _ = carregar_base_escolar(pasta_parquet=pasta_parquet, caminho_dicionario=caminho_dicionario)
+        X, _ = carregar_base_escolar(pasta_parquet=pasta_parquet, caminho_dicionario=caminho_dicionario,
+                                     etapa=etapa_ideb)
     except Exception:  # base incompleta, dicionário ausente, etc.
         return None
 

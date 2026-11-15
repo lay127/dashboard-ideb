@@ -37,6 +37,8 @@ def _estilo(fig: go.Figure, altura: int, hover: str = "x unified") -> go.Figure:
         font=dict(family=FONTE, size=13, color=COR["texto"]),
         separators=",.",
         hovermode=hover,
+        # caixa do "passar o mouse" com fundo branco (sem isso ela herda o fundo transparente do gráfico)
+        hoverlabel=dict(bgcolor="white", bordercolor="#c9c8c2", font=dict(family=FONTE, size=13, color=COR["texto"])),
         legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="left", x=0,
                     font=dict(size=12), traceorder="reversed"),
     )
@@ -244,8 +246,10 @@ def grafico_inse(series: dict[str, pd.DataFrame], escalas=(100, 10), altura: int
         fig.update_yaxes(range=[0, escala * 1.12], row=1, col=c)
         fig.update_xaxes(type="category", row=1, col=c)
     _estilo(fig, altura, hover="closest")
-    fig.update_layout(barmode="group", bargap=0.3, bargroupgap=0.06)
-    fig.update_annotations(font=dict(size=13, color=COR["texto"]))
+    # a legenda fica acima dos títulos das duas janelas (antes ficava na mesma altura e se sobrepunha)
+    fig.update_layout(barmode="group", bargap=0.3, bargroupgap=0.06, margin=dict(l=8, r=30, t=84, b=8),
+                      legend=dict(y=1.16, traceorder="normal"))
+    fig.update_annotations(font=dict(size=13, color=COR["texto"]), yshift=4)
     return fig
 
 
@@ -260,8 +264,10 @@ def grafico_niveis_inse(dist: pd.DataFrame, altura: int = 320) -> go.Figure | No
         nome = ROTULOS_CURTOS[nivel]
         fig.add_trace(go.Bar(
             x=list(dist.index), y=dist[nivel], name=nome, marker=dict(color=COR[nivel], line=dict(width=0)),
-            hovertemplate=f"{nome}<br>%{{x}}: %{{y:.1f}}%<extra></extra>"))
+            hovertemplate=f"{nome}<br>%{{x}}: %{{y:.1f}}% dos alunos<extra></extra>"))
     _estilo(fig, altura, hover="closest")
+    fig.update_xaxes(title_text="Nível socioeconômico (I = mais vulnerável · VIII = mais alto)",
+                     title_font=dict(size=12, color=COR["texto_suave"]))
     fig.update_layout(barmode="group", bargap=0.25, bargroupgap=0.06, legend=dict(traceorder="normal"))
     fig.update_yaxes(ticksuffix="%", rangemode="tozero")
     return fig
@@ -278,7 +284,7 @@ def grafico_panorama(p: dict, altura: int = 320) -> go.Figure:
                        text=f"<b>Escola: {fmt(p['escola'])}</b>", font=dict(size=13, color=COR["texto"]))
     _estilo(fig, altura, hover="closest")
     fig.update_layout(showlegend=False, bargap=0.05, margin=dict(l=8, r=30, t=44, b=8))
-    fig.update_xaxes(range=[0, 10], dtick=1, title_text="IDEB (anos iniciais)")
+    fig.update_xaxes(range=[0, 10], dtick=1, title_text="IDEB")
     fig.update_yaxes(title_text="Número de escolas")
     return fig
 

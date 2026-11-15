@@ -116,7 +116,7 @@ h1 {color: @verde@; font-weight: 800; letter-spacing: -0.02em; font-size: 2.4rem
 [data-testid="stSidebar"] hr {border-color: rgba(255,255,255,.18);}
 [data-testid="stSidebar"] [data-testid="stCaptionContainer"] * {color: rgba(238,243,238,.72);}
 [data-testid="stSidebarNav"]::before {
-  content: "Escola Municipal\A David Finlay"; white-space: pre; display: block; text-align: center;
+  content: "@nome_escola@"; white-space: pre; display: block; text-align: center;
   color: #ffffff; font-weight: 800; font-size: 1.2rem; line-height: 1.3; padding: 4.6rem 1rem 1.2rem;
   margin-bottom: .6rem; border-bottom: 1px solid rgba(255,255,255,.18);
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f2c14e' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 6c-2-1.5-5-2-8-1.5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5v-13c-3-.5-6 0-8 1.5zM12 6v13'/%3E%3C/svg%3E") no-repeat center 1.1rem / 3rem;
@@ -182,11 +182,22 @@ button[data-baseweb="tab"][aria-selected="true"] {color: @verde@;}
 """
 
 
+def _nome_barra_lateral() -> str:
+    """Nome da escola no topo da barra lateral, em duas linhas ('Escola Municipal' / 'David Finlay')."""
+    from src import escola_alvo
+
+    nome = re.sub(r'["\\<>{};]', "", escola_alvo.atual().titulo)
+    for prefixo in ("Escola Municipal ", "Escola Estadual ", "Escola "):
+        if nome.startswith(prefixo) and len(nome) > len(prefixo):
+            return prefixo.strip() + r"\A " + nome[len(prefixo):]
+    return nome
+
+
 def css() -> str:
     texto = _CSS
     for chave in ("fundo", "verde", "verde_claro", "amarelo", "amarelo_borda", "amarelo_suave", "bom", "ruim", "neutro"):
         texto = texto.replace(f"@{chave}@", COR[chave])
-    return texto
+    return texto.replace("@nome_escola@", _nome_barra_lateral())
 
 
 def injetar_css() -> None:
