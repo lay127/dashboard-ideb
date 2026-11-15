@@ -248,6 +248,203 @@ def prever_ideb_novo_cenario(pipeline: Pipeline, novo_registro: dict[str, float]
     return float(pipeline.predict(df_novo)[0])
 
 
+# =====================================================================================
+# Modelo com todas as escolas do estado (usado pelo painel)
+# =====================================================================================
+# O modelo acima usa só a série da escola (~10 ciclos para 4 indicadores): erra mais do que repetir
+# o último IDEB e dá pesos com sinais sem sentido. Este usa todas as escolas da mesma rede e estado
+# (data/processed/escolas/), com o IDEB do ciclo anterior como indicador, e trava o sentido de cada
+# peso (mais aprovação/horas-aula = mais IDEB; mais distorção/alunos por turma = menos IDEB).
+#
+# Validação temporal: treina com os ciclos até o antepenúltimo e testa nos dois últimos (não embaralha
+# anos). Requisito de desempenho: erro médio no teste menor que o de "repetir o último IDEB".
+#
+# Previsão do próximo ciclo: os indicadores do próximo ciclo ainda não existem, então usa os mais
+# recentes da escola (cenário "se os indicadores ficarem como estão"). A validação reproduz exatamente
+# isso: no teste, os indicadores usados são os do ciclo anterior.
+
+# indicador -> (base em data/processed/escolas/, prefixo da coluna, sentido esperado do efeito)
+INDICADORES_MODELO = {
+    "taxa_aprovacao": ("rendimento", "taxa_aprovacao_", +1),
+    "tdi": ("tdi", "tdi_", -1),
+    "atu": ("atu", "atu_", -1),
+    "had": ("had", "had_", +1),
+}
+ROTULOS_MODELO = {
+    "ideb_anterior": "IDEB do último ciclo",
+    "taxa_aprovacao": "Taxa de aprovação",
+    "tdi": "Distorção idade-série",
+    "atu": "Alunos por turma",
+    "had": "Horas-aula por dia",
+}
+COLUNAS_MODELO = ["ideb_anterior", *INDICADORES_MODELO]
+SINAIS_MODELO = {"ideb_anterior": +1, **{k: v[2] for k, v in INDICADORES_MODELO.items()}}
+
+
+def _ler_escolas(pasta: Path, base: str, colunas: list[str]) -> pd.DataFrame:
+    arq = pasta / "escolas" / f"{base}.parquet"
+    if not arq.exists():
+        return pd.DataFrame(columns=colunas)
+    import pyarrow.parquet as pq
+    existentes = set(pq.read_schema(arq).names)
+    d = pd.read_parquet(arq, columns=[c for c in colunas if c in existentes])
+    for c in colunas:
+        if c not in d.columns:
+            d[c] = np.nan
+    d["cod_escola"] = d["cod_escola"].astype(str)
+    return d
+
+
+def montar_base_escolas(pasta_parquet: str | Path = PASTA_PROCESSED_PADRAO, etapa: str = "anos_iniciais",
+                        cod_uf: str | None = None, rede: str | None = "Municipal") -> dict[str, pd.DataFrame]:
+    """
+    Tabelas para o modelo, a partir de data/processed/escolas/ (só a rede e o estado escolhidos):
+      'ideb': cod_escola, ano, ideb
+      'indicadores': cod_escola, ano, taxa_aprovacao, tdi, atu, had (todos os anos, da etapa)
+      'treino': uma linha por escola e ciclo com IDEB e IDEB do ciclo anterior:
+                cod_escola, ano, ideb, ideb_anterior, indicadores do mesmo ano e do ciclo anterior (*_ant)
+    """
+    pasta = Path(pasta_parquet)
+    ideb = _ler_escolas(pasta, "ideb", ["cod_escola", "cod_municipio", "dependencia", "ano", "ideb", "etapa_ideb"])
+    ideb["etapa_ideb"] = ideb["etapa_ideb"].fillna("anos_iniciais")
+    filtro = ideb["etapa_ideb"] == etapa
+    if rede:
+        filtro &= ideb["dependencia"] == rede
+    if cod_uf:
+        filtro &= ideb["cod_municipio"].astype(str).str.startswith(cod_uf)
+    ideb = ideb.loc[filtro, ["cod_escola", "ano", "ideb"]].dropna()
+    ideb = ideb.groupby(["cod_escola", "ano"], as_index=False)["ideb"].mean()
+    escolas = set(ideb["cod_escola"])
+
+    indicadores = None
+    for nome, (base, prefixo, _) in INDICADORES_MODELO.items():
+        col = f"{prefixo}{etapa}"
+        d = _ler_escolas(pasta, base, ["cod_escola", "ano", col])
+        d = d[d["cod_escola"].isin(escolas)].rename(columns={col: nome})
+        d = d.groupby(["cod_escola", "ano"], as_index=False)[nome].mean()
+        indicadores = d if indicadores is None else indicadores.merge(d, on=["cod_escola", "ano"], how="outer")
+    indicadores["ano"] = indicadores["ano"].astype(int)
+    ideb["ano"] = ideb["ano"].astype(int)
+
+    treino = ideb.merge(indicadores, on=["cod_escola", "ano"], how="left")
+    anterior = ideb.rename(columns={"ideb": "ideb_anterior"}).assign(ano=lambda d: d["ano"] + 2)
+    treino = treino.merge(anterior, on=["cod_escola", "ano"], how="inner")
+    ind_ant = indicadores.assign(ano=lambda d: d["ano"] + 2) \
+        .rename(columns={k: f"{k}_ant" for k in INDICADORES_MODELO})
+    treino = treino.merge(ind_ant, on=["cod_escola", "ano"], how="left")
+    return {"ideb": ideb, "indicadores": indicadores, "treino": treino}
+
+
+def _novo_pipeline() -> Pipeline:
+    # LinearRegression(positive=True) nas variáveis orientadas pelo sentido esperado = pesos com o sinal certo
+    return Pipeline(steps=[
+        ("imputer", SimpleImputer(strategy="median")),
+        ("scaler", StandardScaler()),
+        ("regressor", LinearRegression(positive=True)),
+    ])
+
+
+def _orientar(X: pd.DataFrame) -> pd.DataFrame:
+    return X[COLUNAS_MODELO] * pd.Series(SINAIS_MODELO)[COLUNAS_MODELO]
+
+
+def _x_previsao(df: pd.DataFrame) -> pd.DataFrame:
+    """Entradas como o painel as tem ao prever: IDEB anterior e indicadores do ciclo anterior."""
+    X = df[["ideb_anterior"] + [f"{k}_ant" for k in INDICADORES_MODELO]].copy()
+    X.columns = COLUNAS_MODELO
+    return X
+
+
+def treinar_modelo_escolas(pasta_parquet: str | Path = PASTA_PROCESSED_PADRAO, etapa: str = "anos_iniciais",
+                           cod_uf: str | None = None, rede: str | None = "Municipal",
+                           n_ciclos_teste: int = 2) -> dict:
+    """
+    Treina o modelo com todas as escolas da rede e do estado e mede o erro nos últimos ciclos.
+    Devolve: pipeline (ajustado com todos os ciclos), metricas, dados (saída de montar_base_escolas).
+    metricas: erro_medio, rmse, erro_medio_referencia (repetir o último IDEB), rmse_referencia,
+              melhor_que_referencia, anos_teste, por_ano, n_escolas, n_linhas_treino, n_linhas_teste, pesos.
+    """
+    dados = montar_base_escolas(pasta_parquet, etapa, cod_uf, rede)
+    base = dados["treino"]
+    ciclos = sorted(base["ano"].unique())
+    if len(ciclos) < n_ciclos_teste + 2:
+        raise ValueError("Poucos ciclos do IDEB para treinar e testar o modelo.")
+    anos_teste = ciclos[-n_ciclos_teste:]
+    tr, te = base[base["ano"] < anos_teste[0]], base[base["ano"].isin(anos_teste)]
+    if len(tr) < 50 or len(te) < 20:
+        raise ValueError("Poucas escolas com IDEB para treinar e testar o modelo.")
+
+    # treino: indicadores do mesmo ciclo do IDEB; teste: como na previsão real (indicadores do ciclo anterior)
+    modelo_teste = _novo_pipeline().fit(_orientar(tr[COLUNAS_MODELO]), tr["ideb"])
+    prev = modelo_teste.predict(_orientar(_x_previsao(te)))
+    erro = te["ideb"].to_numpy() - prev
+    erro_ref = (te["ideb"] - te["ideb_anterior"]).to_numpy()
+    por_ano = {}
+    for a in anos_teste:
+        m = (te["ano"] == a).to_numpy()
+        por_ano[int(a)] = {"erro_medio": float(np.abs(erro[m]).mean()),
+                           "erro_medio_referencia": float(np.abs(erro_ref[m]).mean()), "n": int(m.sum())}
+
+    final = _novo_pipeline().fit(_orientar(base[COLUNAS_MODELO]), base["ideb"])
+    reg, sc = final.named_steps["regressor"], final.named_steps["scaler"]
+    pesos = {c: float(w * SINAIS_MODELO[c] / s) for c, w, s in zip(COLUNAS_MODELO, reg.coef_, sc.scale_)}
+    metricas = {
+        "erro_medio": float(np.abs(erro).mean()),
+        "rmse": float(np.sqrt(np.mean(erro ** 2))),
+        "erro_medio_referencia": float(np.abs(erro_ref).mean()),
+        "rmse_referencia": float(np.sqrt(np.mean(erro_ref ** 2))),
+        "anos_teste": [int(a) for a in anos_teste],
+        "por_ano": por_ano,
+        "n_escolas": int(base["cod_escola"].nunique()),
+        "n_linhas_treino": int(len(tr)),
+        "n_linhas_teste": int(len(te)),
+        "pesos": pesos,  # efeito de +1 unidade do indicador no IDEB estimado
+    }
+    metricas["melhor_que_referencia"] = metricas["erro_medio"] < metricas["erro_medio_referencia"]
+    return {"pipeline": final, "metricas": metricas, "dados": dados}
+
+
+def entradas_da_escola(dados: dict, cod_escola: str) -> tuple[int, dict[str, float]] | None:
+    """(ano do último IDEB, entradas) para estimar o próximo ciclo da escola: o último IDEB e os
+    indicadores mais recentes dela (até o ano desse IDEB, para repetir o que a validação mede)."""
+    ideb = dados["ideb"][dados["ideb"]["cod_escola"] == str(cod_escola)].sort_values("ano")
+    if ideb.empty:
+        return None
+    ano, valor = int(ideb["ano"].iloc[-1]), float(ideb["ideb"].iloc[-1])
+    ind = dados["indicadores"]
+    ind = ind[(ind["cod_escola"] == str(cod_escola)) & (ind["ano"] <= ano)].sort_values("ano")
+    entradas = {"ideb_anterior": valor}
+    for k in INDICADORES_MODELO:
+        s = ind[["ano", k]].dropna()
+        entradas[k] = float(s[k].iloc[-1]) if len(s) else np.nan
+    return ano, entradas
+
+
+def contribuicoes(pipeline: Pipeline, entradas: dict[str, float]) -> tuple[float, pd.DataFrame]:
+    """
+    Explicação da estimativa (SHAP de um modelo linear): contribuição de cada indicador =
+    peso x (valor da escola - média das escolas de treino). base + soma das contribuições = estimativa.
+    Devolve (base, tabela com indicador, rotulo, valor, media, contribuicao), ordenada pelo tamanho do efeito.
+    Indicador sem valor entra com a mediana (contribuição quase nula) e fica marcado em 'sem_dado'.
+    """
+    X = pd.DataFrame([{c: entradas.get(c, np.nan) for c in COLUNAS_MODELO}])
+    imp, sc, reg = (pipeline.named_steps[k] for k in ("imputer", "scaler", "regressor"))
+    xo = imp.transform(_orientar(X))[0]
+    z = (xo - sc.mean_) / sc.scale_
+    contrib = reg.coef_ * z
+    sinais = np.array([SINAIS_MODELO[c] for c in COLUNAS_MODELO])
+    tabela = pd.DataFrame({
+        "indicador": COLUNAS_MODELO,
+        "rotulo": [ROTULOS_MODELO[c] for c in COLUNAS_MODELO],
+        "valor": xo * sinais,
+        "media": sc.mean_ * sinais,
+        "contribuicao": contrib,
+        "sem_dado": X.iloc[0].isna().to_numpy(),
+    })
+    tabela = tabela.reindex(tabela["contribuicao"].abs().sort_values(ascending=False).index).reset_index(drop=True)
+    return float(reg.intercept_), tabela
+
+
 if __name__ == "__main__":
     resultado = treinar_modelo_ideb(usar_regularizacao_ridge=True)
 

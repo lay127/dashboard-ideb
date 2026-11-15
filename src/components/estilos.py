@@ -88,6 +88,15 @@ def destaque(frases: list[str]) -> str:
     )
 
 
+def pontos_atencao(frases: list[str]) -> str:
+    """Bloco 'Pontos de atenção': sugestões de ação calculadas dos dados (logo abaixo do destaque)."""
+    if not frases:
+        return ""
+    itens = "".join(f"<li>{negrito(f)}</li>" for f in frases)
+    return (f'<div class="atencao"><div class="destaque-topo">{icone("fatores", 22)}<span>Pontos de atenção</span>'
+            f'<span class="atencao-sub">sugestões para conversar com a equipe</span></div><ul>{itens}</ul></div>')
+
+
 def secao(titulo: str, subtitulo: str, nome_icone: str) -> str:
     return (f'<div class="secao"><span class="secao-pilula">{icone(nome_icone, 20)}{html.escape(titulo)}</span>'
             f'<span class="secao-sub">{html.escape(subtitulo)}</span></div>')
@@ -164,6 +173,13 @@ h1 {color: @verde@; font-weight: 800; letter-spacing: -0.02em; font-size: 2.4rem
 @media (max-width: 900px) {.destaque ul {columns: 1;}}
 .destaque li {color: #26362e; font-size: .98rem; line-height: 1.45; margin-bottom: .35rem; break-inside: avoid;}
 .destaque li::marker {color: @amarelo_borda@;}
+.atencao {background: @amarelo_suave@; border-radius: 18px; padding: 1rem 1.4rem 1.05rem; border-left: 6px solid @amarelo_borda@;
+  margin: .9rem 0 .4rem;}
+.atencao .destaque-topo {color: #5c4508;}
+.atencao-sub {font-weight: 600; font-size: .85rem; color: #7a6320; margin-left: .4rem;}
+.atencao ul {margin: .5rem 0 0; padding-left: 1.1rem;}
+.atencao li {color: #3d3210; font-size: .98rem; line-height: 1.45; margin-bottom: .35rem;}
+.atencao li::marker {color: @amarelo_borda@;}
 
 /* ---------- títulos de seção e de gráfico ---------- */
 .secao {margin: 1.8rem 0 .6rem;}

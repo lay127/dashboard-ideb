@@ -337,6 +337,93 @@ def leituras(bases: dict[str, pd.DataFrame], etapa: str, periodo: tuple[int, int
     return frases
 
 
+# --------------------------------------------------------------------------------------
+# Pontos de atenção (recomendações práticas, calculadas dos dados)
+# --------------------------------------------------------------------------------------
+# Séries que antecedem a prova do SAEB em cada etapa do IDEB
+_SERIES_ANTES_DO_SAEB = {"anos_iniciais": "4º e 5º anos", "anos_finais": "8º e 9º anos",
+                         "ensino_medio": "2ª e 3ª séries do ensino médio"}
+
+
+def _ultimos_dois(w: pd.DataFrame, col: str = ESCOLA) -> tuple:
+    s = _validos(w, col)
+    if len(s) < 2:
+        return None
+    return int(s.index[-2]), float(s.iloc[-2]), int(s.index[-1]), float(s.iloc[-1])
+
+
+def pontos_de_atencao(bases: dict[str, pd.DataFrame], etapa: str, periodo: tuple[int, int],
+                      etapa_ideb: str = "anos_iniciais", maximo: int = 4) -> list[str]:
+    """
+    Sugestões de ação a partir dos dados (regras simples, na ordem de prioridade). O tom é de sugestão
+    para a equipe, não de cobrança. Sem nenhum alerta, devolve uma frase de manutenção.
+    """
+    pontos: list[str] = []
+    nome_mun = _nome_mun()
+
+    # 1. IDEB abaixo da meta, se o último ciclo divulgado tem meta (as metas do INEP vão até 2021)
+    dm = diferenca_meta(bases, periodo, etapa_ideb)
+    ultimo_ideb, _ = ultimo_valor(serie(bases.get("ideb"), "ideb", etapa_ideb, periodo))
+    if len(dm) and int(dm.index[-1]) == ultimo_ideb and dm["diferenca"].iloc[-1] < 0:
+        ano, r = int(dm.index[-1]), dm.iloc[-1]
+        p = valor_em(serie(bases.get("ideb"), "indicador_rendimento_p", etapa_ideb, periodo), ano, ESCOLA)
+        caminho = ("Como a aprovação já está perto de 100%, o caminho para subir o IDEB passa pelas notas do SAEB."
+                   if pd.notna(p) and p >= 0.97 else
+                   "Vale ver se pesou mais a nota do SAEB ou a aprovação (veja \"Como o IDEB é calculado\").")
+        pontos.append(f"O IDEB de {ano} ({fmt(r['ideb'])}) ficou abaixo da meta ({fmt(r['meta'])}). {caminho}")
+
+    # 2. IDEB caiu em relação ao ciclo anterior
+    u = _ultimos_dois(serie(bases.get("ideb"), "ideb", etapa_ideb, periodo))
+    if u and u[3] - u[1] <= -0.3:
+        pontos.append(f"O IDEB caiu de {fmt(u[1])} ({u[0]}) para {fmt(u[3])} ({u[2]}). Vale olhar as notas do SAEB "
+                      "por disciplina e conversar com os professores das turmas avaliadas.")
+
+    # 3. Notas do SAEB abaixo da rede municipal (ou do estado, se não houver município)
+    for disciplina, ind in (("Matemática", "saeb_nota_mt"), ("Português", "saeb_nota_lp")):
+        w = serie(bases.get("ideb"), ind, etapa_ideb, periodo)
+        ano, v = ultimo_valor(w)
+        if ano is None:
+            continue
+        for col, nome in ((MUNICIPIO, f"a rede municipal de {nome_mun}"), (ESTADO, f"as escolas municipais de {_nome_uf()}")):
+            ref = valor_em(w, ano, col)
+            if pd.notna(ref):
+                if v <= ref - 5:
+                    pontos.append(f"Em {ano}, a nota de {disciplina} no SAEB ({fmt(v, 0)}) ficou abaixo da de {nome} "
+                                  f"({fmt(ref, 0)}). Pode ajudar reforçar {disciplina} nos "
+                                  f"{_SERIES_ANTES_DO_SAEB.get(etapa_ideb, 'anos avaliados')}.")
+                break
+
+    # 4. Aprovação caiu ou ficou abaixo da rede municipal
+    w = serie(bases.get("rendimento"), "taxa_aprovacao", etapa, periodo)
+    u = _ultimos_dois(w)
+    if u and u[3] - u[1] <= -1:
+        pontos.append(f"A aprovação caiu de {fmt(u[1], 1, '%')} ({u[0]}) para {fmt(u[3], 1, '%')} ({u[2]}). "
+                      "Vale olhar quais turmas concentraram reprovação e abandono.")
+    else:
+        ano, v = ultimo_valor(w)
+        ref = valor_em(w, ano, MUNICIPIO) if ano else np.nan
+        if ano and pd.notna(ref) and v <= ref - 1:
+            pontos.append(f"Em {ano}, a aprovação ({fmt(v, 1, '%')}) ficou abaixo da rede municipal de {nome_mun} "
+                          f"({fmt(ref, 1, '%')}). Vale olhar quais turmas concentraram reprovação.")
+
+    # 5. Abandono no último ano
+    ano, ab = ultimo_valor(serie(bases.get("rendimento"), "taxa_abandono", etapa, periodo))
+    if ano and ab >= 1:
+        pontos.append(f"Houve {fmt(ab, 1, '%')} de abandono em {ano}. Vale acompanhar a frequência e procurar as "
+                      "famílias dos alunos que começam a faltar.")
+
+    # 6. Distorção idade-série subiu
+    u = _ultimos_dois(serie(bases.get("tdi"), "tdi", etapa, periodo))
+    if u and u[3] - u[1] >= 1:
+        pontos.append(f"A distorção idade-série subiu de {fmt(u[1], 1, '%')} ({u[0]}) para {fmt(u[3], 1, '%')} "
+                      f"({u[2]}). Vale acompanhar de perto os alunos com atraso escolar (reforço e recuperação).")
+
+    if not pontos:
+        return ["Nos dados mais recentes não há quedas relevantes nem indicadores abaixo da rede municipal. Vale manter "
+                "as práticas que sustentaram esses resultados e acompanhar a próxima divulgação do INEP."]
+    return pontos[:maximo]
+
+
 def composicao_ideb(bases: dict[str, pd.DataFrame], periodo: tuple[int, int],
                     etapa_ideb: str = "anos_iniciais") -> pd.DataFrame:
     """IDEB = nota padronizada do SAEB (N) x indicador de rendimento (P). Só a escola."""

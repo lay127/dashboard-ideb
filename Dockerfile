@@ -1,5 +1,5 @@
 # 1. Imagem base oficial do Python
-FROM python:3.11-slim
+FROM python:3.12-slim
 
 # 2. Diretório de trabalho dentro do contêiner
 WORKDIR /app

@@ -81,12 +81,14 @@ docker run -p 8501:8501 -v "$(pwd)/data:/app/data" dashboard-ideb
 ### Opção 2: pelo navegador (GitHub Codespaces)
 
 No repositório, clique em **Code** > **Codespaces** > **Create codespace on main**.
-O ambiente já vem com Python 3.11 e as bibliotecas instaladas, e o dashboard
+O ambiente já vem com Python 3.12 e as bibliotecas instaladas, e o dashboard
 abre sozinho numa aba nova. Se não abrir, rode `streamlit run app.py` no terminal.
 
 ### Opção 3: com Python direto
 
-Precisa do Python 3.11 ou 3.12 (versões mais novas ainda não têm todas as bibliotecas prontas).
+Precisa do Python 3.12 ou mais novo. O projeto foi testado com **Python 3.14** no Windows
+(72 testes automatizados passando); a imagem Docker e o Codespaces usam o Python 3.12.
+As versões do `requirements.txt` têm pacote pronto para Python 3.12, 3.13 e 3.14.
 
 ```bash
 git clone https://github.com/lay127/dashboard-ideb.git

@@ -1,6 +1,6 @@
 {
   "name": "Dashboard IDEB",
-  "image": "mcr.microsoft.com/devcontainers/python:3.11",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
   "postCreateCommand": "pip install --no-cache-dir -r requirements.txt",
   "postAttachCommand": "streamlit run app.py --server.headless true",
   "forwardPorts": [8501],

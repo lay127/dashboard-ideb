@@ -14,7 +14,7 @@ import streamlit as st
 
 from src import escola_alvo
 from src.components import charts, dados, estilos, relatorio
-from src.components.projecao import estimar_proximo_ciclo
+from src.components.projecao import estimar_proximo_ciclo, frases_contribuicoes, texto_desempenho
 from src.components.rotulos import (
     ESCOLA,
     ETAPAS_IDEB,
@@ -63,7 +63,7 @@ def _grafico(fig, chave: str) -> None:
     if fig is None:
         st.info("Sem dados para este gráfico no período escolhido.")
         return
-    st.plotly_chart(fig, use_container_width=True, theme=None, config=charts.CONFIG_PLOTLY, key=chave)
+    st.plotly_chart(fig, width="stretch", theme=None, config=charts.CONFIG_PLOTLY, key=chave)
 
 
 @st.cache_data(show_spinner="Lendo os dados...")
@@ -78,9 +78,9 @@ def _projetar(pasta: str, assinatura: tuple, etapa_ideb: str = "anos_iniciais"):
 
 
 def _texto_projecao(p: dict) -> str:
-    base = (f"Estimativa do modelo para {p['ano']}: {dados.fmt(p['estimado'])} "
-            f"(erro típico de ±{dados.fmt(p['rmse'], 1)}). Média dos três últimos ciclos: {dados.fmt(p['referencia'])}.")
-    return base if p["confiavel"] else base + " O erro do modelo é alto em relação à variação do IDEB: use só como referência."
+    return (f"Se os indicadores da escola ficarem como estão, a estimativa para {p['ano']} é "
+            f"{dados.fmt(p['estimado'])}, entre {dados.fmt(p['baixo'])} e {dados.fmt(p['alto'])} "
+            f"(o último IDEB, de {p['ultimo_ano']}, foi {dados.fmt(p['ultimo_ideb'])}).")
 
 
 def render_painel() -> None:
@@ -120,6 +120,8 @@ def render_painel() -> None:
 
     frases = dados.leituras(bases, etapa, periodo, ei)
     _html(estilos.destaque(frases))
+    atencao = dados.pontos_de_atencao(bases, etapa, periodo, ei)
+    _html(estilos.pontos_atencao(atencao))
 
     # ---------- 1. IDEB ----------
     _html(estilos.secao("Como o IDEB evoluiu?",
@@ -144,7 +146,7 @@ def render_painel() -> None:
         if len(comp):
             st.dataframe(comp.style.format({"IDEB": "{:.1f}", "Nota padronizada do SAEB (N)": "{:.2f}",
                                             "Rendimento (P)": "{:.3f}"}, decimal=",", na_rep="–"),
-                         use_container_width=True)
+                         width="stretch")
 
     # ---------- 2. O que acompanha ----------
     _html(estilos.secao("O que acompanha esse resultado?",
@@ -238,30 +240,49 @@ def render_painel() -> None:
 
     # ---------- 3. Próximo ciclo ----------
     _html(estilos.secao("O que esperar do próximo ciclo?",
-                        "Estimativa experimental, para conversar sobre cenários, não para prometer resultado.", "futuro"))
+                        "Estimativa para conversar sobre cenários, não para prometer resultado.", "futuro"))
     proj = _projetar(pasta, assinatura, ei)
     aviso = None
     with _cartao():
         if proj is None:
-            st.info("Ainda não há ciclos suficientes para estimar o próximo IDEB.")
+            st.info("Ainda não há dados suficientes para estimar o próximo IDEB desta escola.")
         else:
             ideb_serie = dados.serie(bases["ideb"], "ideb", ei)[ESCOLA]
-            aviso = _texto_projecao(proj)
+            aviso = _texto_projecao(proj) + " " + texto_desempenho(proj)
             c1, c2 = st.columns([3, 2], gap="large")
             with c1:
-                _html(estilos.pergunta("Para onde o IDEB pode ir no próximo ciclo?", aviso))
+                _html(estilos.pergunta("Para onde o IDEB pode ir no próximo ciclo?", _texto_projecao(proj)))
                 _grafico(charts.grafico_projecao(ideb_serie, proj), "g_proj")
             with c2:
                 st.metric(f"Estimativa para {proj['ano']}", dados.fmt(proj["estimado"]),
-                          help="Resultado do modelo do grupo (regressão Ridge) com os indicadores do último ciclo.")
-                if not proj["confiavel"]:
-                    msg = (f"O erro típico do modelo (±{dados.fmt(proj['rmse'], 2)}) é grande diante da variação do IDEB "
-                           f"entre ciclos (desvio-padrão de {dados.fmt(proj['desvio'], 2)}).")
-                    if proj["rmse"] > proj["rmse_media_simples"]:
-                        msg += (f" Ele erra mais do que simplesmente prever a média dos demais ciclos "
-                                f"(±{dados.fmt(proj['rmse_media_simples'], 2)}).")
-                    st.warning(msg + " Use como referência para conversar, não como meta.")
-                st.caption(f"Faixa mostrada: erro típico em {proj['n_ciclos']} ciclos testados (validação Leave-One-Out).")
+                          help="Modelo treinado com as escolas da mesma rede e estado, usando o IDEB do último "
+                               "ciclo e os indicadores mais recentes da escola.")
+                st.markdown(f"**Quanto o modelo costuma errar?** {texto_desempenho(proj)}")
+                if not proj["melhor_que_referencia"]:
+                    st.warning("Use como referência para conversar, não como meta.")
+                st.caption(f"Faixa mostrada no gráfico: a estimativa mais ou menos o erro médio "
+                           f"({dados.fmt(proj['erro_medio'], 2)} ponto).")
+
+            # ---------- o que pesou na estimativa (SHAP) ----------
+            st.divider()
+            _html(estilos.pergunta(
+                "O que pesou nessa estimativa?",
+                f"O modelo parte da média estimada das escolas da rede {proj['rede'].lower()} de {proj['uf']} "
+                f"({dados.fmt(proj['base'], 2)}) e soma o efeito de cada indicador da escola."))
+            e1, e2 = st.columns([3, 2], gap="large")
+            with e1:
+                _grafico(charts.grafico_contribuicoes(proj), "g_shap")
+            with e2:
+                frases = frases_contribuicoes(proj)
+                if frases:
+                    st.markdown("\n".join(f"- {f}" for f in frases))
+                nulos = [r.rotulo.lower() for r in proj["contribuicoes"].itertuples() if abs(r.contribuicao) < 0.05]
+                if nulos:
+                    st.caption(f"Quase sem efeito na estimativa: {', '.join(nulos)}. Comparando escolas parecidas, "
+                               "esses indicadores não ajudaram a prever o IDEB além do último resultado e da aprovação.")
+                st.caption("Verde: puxou a estimativa para cima. Vermelho: puxou para baixo. Isso mostra **associação** "
+                           "nos dados das escolas, **não causa e efeito**: não significa que mudar um indicador mude o "
+                           "IDEB na mesma medida.")
 
     # ---------- Panorama MG ----------
     with st.expander(f"Onde a escola está entre as escolas municipais de {alvo.uf}"):
@@ -295,11 +316,11 @@ def render_painel() -> None:
     tabs = dados.tabelas(bases, etapa, periodo, ei)
     with _cartao():
         b1, b2, _ = st.columns([1, 1, 3])
-        b1.download_button("Baixar Excel", relatorio.gerar_xlsx(tabs, frases, descricao),
+        b1.download_button("Baixar Excel", relatorio.gerar_xlsx(tabs, frases, descricao, atencao),
                            file_name=f"{alvo.slug}_indicadores.xlsx",
                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         try:
-            pdf = relatorio.gerar_pdf(kpis, frases, descricao, aviso)
+            pdf = relatorio.gerar_pdf(kpis, frases, descricao, aviso, atencao)
         except Exception:  # fpdf2 ausente ou erro de fonte: o resto do painel continua funcionando
             pdf = None
         if pdf:
@@ -308,7 +329,7 @@ def render_painel() -> None:
             b2.caption("PDF indisponível (instale fpdf2).")
         if tabs:
             escolhida = st.selectbox("Indicador", list(tabs), key="f_tabela")
-            st.dataframe(tabs[escolhida].style.format("{:.1f}", decimal=",", na_rep="–"), use_container_width=True)
+            st.dataframe(tabs[escolhida].style.format("{:.1f}", decimal=",", na_rep="–"), width="stretch")
 
     st.divider()
     st.caption(f"Fonte: INEP · dados até {ano_max}. Dados públicos, agregados por escola; não há dados de alunos. "

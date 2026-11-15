@@ -27,7 +27,8 @@ def _texto_pdf(txt: str) -> str:
     return txt.replace("**", "").encode("latin-1", "replace").decode("latin-1")
 
 
-def gerar_xlsx(tabelas: dict[str, pd.DataFrame], leituras: list[str], descricao: str) -> bytes:
+def gerar_xlsx(tabelas: dict[str, pd.DataFrame], leituras: list[str], descricao: str,
+               pontos_atencao: list[str] | None = None) -> bytes:
     """Uma aba de resumo + uma aba por indicador (linhas = anos)."""
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
@@ -44,7 +45,13 @@ def gerar_xlsx(tabelas: dict[str, pd.DataFrame], leituras: list[str], descricao:
     ws["A5"].font = Font(bold=True)
     for i, frase in enumerate(leituras, start=6):
         ws.cell(row=i, column=1, value=frase.replace("**", "")).alignment = Alignment(wrap_text=True, vertical="top")
-    ws.cell(row=7 + len(leituras), column=1, value=FONTES)
+    linha = 7 + len(leituras)
+    if pontos_atencao:
+        ws.cell(row=linha, column=1, value="Pontos de atenção").font = Font(bold=True)
+        for j, frase in enumerate(pontos_atencao, start=linha + 1):
+            ws.cell(row=j, column=1, value=frase.replace("**", "")).alignment = Alignment(wrap_text=True, vertical="top")
+        linha += len(pontos_atencao) + 2
+    ws.cell(row=linha, column=1, value=FONTES)
     ws.column_dimensions["A"].width = 110
 
     cab = PatternFill("solid", fgColor="E8F0FB")
@@ -70,7 +77,8 @@ def gerar_xlsx(tabelas: dict[str, pd.DataFrame], leituras: list[str], descricao:
     return buf.getvalue()
 
 
-def gerar_pdf(kpis: list[Kpi], leituras: list[str], descricao: str, aviso_projecao: str | None = None) -> bytes:
+def gerar_pdf(kpis: list[Kpi], leituras: list[str], descricao: str, aviso_projecao: str | None = None,
+              pontos_atencao: list[str] | None = None) -> bytes:
     """Relatório de uma página: título, indicadores-chave e leituras. Para quem só quer o resumo."""
     from fpdf import FPDF
 
@@ -117,6 +125,15 @@ def gerar_pdf(kpis: list[Kpi], leituras: list[str], descricao: str, aviso_projec
     for frase in leituras:
         pdf.multi_cell(0, 5.5, _texto_pdf("- " + frase), new_x="LMARGIN", new_y="NEXT")
         pdf.ln(1.5)
+
+    if pontos_atencao:
+        pdf.ln(2)
+        pdf.set_font("Helvetica", "B", 12)
+        pdf.cell(0, 8, _texto_pdf("Pontos de atenção (sugestões para a equipe)"), new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("Helvetica", "", 10.5)
+        for frase in pontos_atencao:
+            pdf.multi_cell(0, 5.5, _texto_pdf("- " + frase), new_x="LMARGIN", new_y="NEXT")
+            pdf.ln(1.5)
 
     if aviso_projecao:
         pdf.ln(2)

@@ -318,6 +318,31 @@ def grafico_projecao(ideb: pd.Series, proj: dict, altura: int = 360) -> go.Figur
     return fig
 
 
+def grafico_contribuicoes(proj: dict, altura: int | None = None) -> go.Figure | None:
+    """Barras horizontais: quanto cada indicador puxou a estimativa para cima (verde) ou para baixo (vermelho),
+    a partir do ponto de partida (média das escolas). É o SHAP de um modelo linear."""
+    t = proj.get("contribuicoes")
+    if t is None or t.empty:
+        return None
+    t = t.iloc[::-1]  # maior efeito no topo
+    cores = [COR["bom"] if c > 0 else COR["ruim"] if c < 0 else COR["vazio"] for c in t["contribuicao"]]
+    textos = [f"<b>{fmt_delta(c)}</b>" if abs(c) >= 0.005 else "0,0" for c in t["contribuicao"]]
+    fig = go.Figure(go.Bar(
+        x=t["contribuicao"], y=t["rotulo"], orientation="h", marker=dict(color=cores, line=dict(width=0)),
+        text=textos, textposition="outside", cliponaxis=False, textfont=dict(size=13, color=COR["texto"]),
+        customdata=np.column_stack([t["valor"].to_numpy(), t["media"].to_numpy()]),
+        hovertemplate="%{y}<br>Escola: %{customdata[0]:.1f} · média das escolas: %{customdata[1]:.1f}"
+                      "<br>Efeito na estimativa: %{x:+.2f}<extra></extra>"))
+    _estilo(fig, altura or 70 + 42 * len(t), hover="closest")
+    lim = max(float(t["contribuicao"].abs().max()), 0.1) * 1.35
+    fig.update_layout(showlegend=False, bargap=0.35, margin=dict(l=8, r=40, t=10, b=8))
+    fig.update_xaxes(range=[-lim, lim], zeroline=True, zerolinecolor="#9b9a95", zerolinewidth=1.5, showgrid=True,
+                     gridcolor=COR["grade"], title_text="Efeito na estimativa (pontos de IDEB)",
+                     title_font=dict(size=12, color=COR["texto_suave"]))
+    fig.update_yaxes(showgrid=False)
+    return fig
+
+
 def grafico_infra(m: pd.DataFrame) -> go.Figure | None:
     """Mapa de 'tem / não tem' de cada item de infraestrutura declarado ao Censo, por ano."""
     if m is None or m.empty:

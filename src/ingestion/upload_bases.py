@@ -308,7 +308,7 @@ def render_escolha_escola() -> None:
             st.caption(f"{alvo.nome_municipio} ({alvo.uf}) · código INEP {alvo.cod_escola}"
                        + (" · escola padrão do projeto" if alvo.eh_padrao else ""))
         with c2:
-            if not alvo.eh_padrao and st.button("Voltar para a E.M. David Finlay", use_container_width=True):
+            if not alvo.eh_padrao and st.button("Voltar para a E.M. David Finlay", width="stretch"):
                 _trocar_escola(escola_alvo.PADRAO)
 
         with st.expander("🏫 Escolher escola, cidade e estado"):
@@ -461,10 +461,10 @@ def _confirmar_remocao(tipo: str, etapa: str | None, anos: list[int], anos_prime
             st.caption("O arquivo enviado do IDEB traz a série inteira, então ele só é apagado quando todos os anos "
                        "da etapa saem. Os anos escolhidos saem do painel.")
         c1, c2, _ = st.columns([1, 1, 3])
-        if c1.button("Remover", type="primary", disabled=not escolhidos, use_container_width=True, key="rm_etapa1"):
+        if c1.button("Remover", type="primary", disabled=not escolhidos, width="stretch", key="rm_etapa1"):
             st.session_state["rm_etapa2"] = sorted(escolhidos)
             st.rerun()
-        if c2.button("Cancelar", use_container_width=True, key="rm_cancelar1"):
+        if c2.button("Cancelar", width="stretch", key="rm_cancelar1"):
             _cancelar_remocao()
             st.rerun()
         return
@@ -491,9 +491,9 @@ def _confirmar_remocao(tipo: str, etapa: str | None, anos: list[int], anos_prime
         st.caption("Para recuperar depois, basta enviar o arquivo do INEP de novo.")
         liberado = True
     c1, c2, _ = st.columns([1.2, 1, 2.8])
-    confirmar = c1.button("Sim, remover", type="primary", disabled=not liberado, use_container_width=True,
+    confirmar = c1.button("Sim, remover", type="primary", disabled=not liberado, width="stretch",
                           key="rm_confirmar")
-    if c2.button("Voltar", use_container_width=True, key="rm_voltar"):
+    if c2.button("Voltar", width="stretch", key="rm_voltar"):
         st.session_state.pop("rm_etapa2", None)
         st.session_state.pop("rm_texto", None)
         st.session_state[chave_anos] = escolhidos  # volta com os mesmos anos marcados
@@ -631,7 +631,7 @@ def _render_envio() -> None:
 
         col_btn1, _ = st.columns([1.5, 4.5])
         with col_btn1:
-            processar = st.button("Processar upload", type="primary", use_container_width=True)
+            processar = st.button("Processar upload", type="primary", width="stretch")
 
         if processar:
             # MG (estado da escola padrão) fica em data/raw/<tipo>/<ano>/; outros estados em data/raw/<UF>/<tipo>/<ano>/.

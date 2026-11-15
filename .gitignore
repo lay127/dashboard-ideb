@@ -23,3 +23,6 @@ Thumbs.db
 
 # Segredos do Streamlit
 .streamlit/secrets.toml
+
+# Anotações e rascunhos do grupo (ficam só na máquina)
+docs/
