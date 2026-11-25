@@ -99,6 +99,22 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
+### Opção 4: publicar online (Streamlit Community Cloud)
+
+O app é feito em Streamlit, então o GitHub Pages não serve (ele só mostra
+páginas estáticas, por isso aparecia só este README). Para ter um link público:
+
+1. Entre em [share.streamlit.io](https://share.streamlit.io) com a conta do GitHub.
+2. Clique em **Create app** e escolha **Deploy a public app from GitHub**.
+3. Preencha: repositório `lay127/dashboard-ideb`, branch `main` e arquivo
+   principal `app.py`. Em **Advanced settings**, escolha Python **3.12**.
+4. Clique em **Deploy**. A primeira publicação leva alguns minutos.
+
+Os dados tratados de `data/processed/` já estão no repositório, então o painel
+abre com os dados. Bases enviadas pela página **Atualizar dados** na versão
+online somem quando o app reinicia; para guardar de vez, trate a base na máquina
+e envie os Parquet para o GitHub.
+
 ### O que abre
 
 Qualquer uma das opções abre o `app.py`, que reúne as duas páginas do projeto
