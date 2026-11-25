@@ -137,7 +137,8 @@ def serie(df: pd.DataFrame, indicador: str, etapa: str | None = None,
         d = d[d["etapa"] == etapa]
     if d.empty:
         return vazio
-    w = d.pivot_table(index="ano", columns="nivel", values="valor", aggfunc="mean")
+    # mesmo resultado do pivot_table(aggfunc="mean"), mas mais rápido (pesa na versão do navegador)
+    w = d.groupby(["ano", "nivel"])["valor"].mean().unstack("nivel").dropna(how="all")
     w = w.reindex(columns=list(NIVEIS)).sort_index()
     w.index = w.index.astype(int)
     w.index.name = "ano"

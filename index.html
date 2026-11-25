@@ -21,9 +21,9 @@
     import { mount } from "https://cdn.jsdelivr.net/npm/@stlite/browser@1.12.2/build/stlite.js";
     const painel = mount({
       entrypoint: "app.py",
-      // Só o que o painel usa ao abrir. O que a página "Atualizar dados" usa a mais (pandera e xlrd)
-      // é baixado em segundo plano, depois que o painel aparece (ver o fim deste script).
-      requirements: ["plotly", "openpyxl", "fpdf2", "tzdata"],
+      // Só o que o painel usa ao abrir. O resto (fpdf2 para o PDF; pandera e xlrd para a página
+      // "Atualizar dados") é baixado em segundo plano, depois que o painel aparece (ver o fim deste script).
+      requirements: ["plotly", "openpyxl", "tzdata"],
       streamlitConfig: {
         "theme.base": "light",
         "theme.primaryColor": "#2a78d6",
@@ -75,9 +75,9 @@
       },
     }, document.getElementById("root"));
 
-    // Depois que o painel abriu, baixa em segundo plano o que só a página de upload usa.
+    // Depois que o painel abriu, baixa em segundo plano o que só o PDF e a página de upload usam.
     const aberto = painel._kernel?.loaded ?? Promise.resolve();
-    aberto.then(() => setTimeout(() => painel.install(["pandera", "xlrd"]).catch(() => {}), 5000));
+    aberto.then(() => setTimeout(() => painel.install(["fpdf2", "pandera", "xlrd"]).catch(() => {}), 5000));
   </script>
 </body>
 </html>

@@ -315,18 +315,24 @@ def render_painel() -> None:
     _html(estilos.secao("Dados e exportação", "Tabelas do período e dos filtros escolhidos.", "dados"))
     tabs = dados.tabelas(bases, etapa, periodo, ei)
     with _cartao():
-        b1, b2, _ = st.columns([1, 1, 3])
-        b1.download_button("Baixar Excel", relatorio.gerar_xlsx(tabs, frases, descricao, atencao),
-                           file_name=f"{alvo.slug}_indicadores.xlsx",
-                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-        try:
-            pdf = relatorio.gerar_pdf(kpis, frases, descricao, aviso, atencao)
-        except Exception:  # fpdf2 ausente ou erro de fonte: o resto do painel continua funcionando
-            pdf = None
-        if pdf:
-            b2.download_button("Baixar PDF", pdf, file_name=f"{alvo.slug}_resumo.pdf", mime="application/pdf")
+        # Os arquivos só são gerados quando alguém pede (deixa o painel abrir mais rápido,
+        # principalmente na versão do navegador, no GitHub Pages).
+        if not st.session_state.get("exportar"):
+            st.button("Preparar Excel e PDF para baixar", key="b_exportar",
+                      on_click=lambda: st.session_state.update(exportar=True))
         else:
-            b2.caption("PDF indisponível (instale fpdf2).")
+            b1, b2, _ = st.columns([1, 1, 3])
+            b1.download_button("Baixar Excel", relatorio.gerar_xlsx(tabs, frases, descricao, atencao),
+                               file_name=f"{alvo.slug}_indicadores.xlsx",
+                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            try:
+                pdf = relatorio.gerar_pdf(kpis, frases, descricao, aviso, atencao)
+            except Exception:  # fpdf2 ausente ou erro de fonte: o resto do painel continua funcionando
+                pdf = None
+            if pdf:
+                b2.download_button("Baixar PDF", pdf, file_name=f"{alvo.slug}_resumo.pdf", mime="application/pdf")
+            else:
+                b2.caption("PDF indisponível no momento. Tente de novo em alguns segundos.")
         if tabs:
             escolhida = st.selectbox("Indicador", list(tabs), key="f_tabela")
             st.dataframe(tabs[escolhida].style.format("{:.1f}", decimal=",", na_rep="–"), width="stretch")
