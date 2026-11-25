@@ -3,12 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from sklearn.impute import SimpleImputer
-from sklearn.linear_model import LinearRegression, RidgeCV
-from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
-from sklearn.model_selection import LeaveOneOut, cross_val_predict
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
+
+# O scikit-learn só é importado dentro de treinar_modelo_ideb (modelo antigo, da série da escola).
+# O modelo do painel (treinar_modelo_escolas) usa as classes em numpy mais abaixo, com a mesma conta,
+# para o painel abrir mais rápido na versão do navegador (GitHub Pages), sem baixar scikit-learn e SciPy.
 
 # Raiz do projeto: dashboard-ideb/ (dois níveis acima de src/models/predictor.py)
 RAIZ_PROJETO = Path(__file__).resolve().parents[2]
@@ -156,6 +154,13 @@ def treinar_modelo_ideb(
     """
     Treina e avalia o modelo de regressão linear enxuto para prever o IDEB da escola (na etapa escolhida).
     """
+    from sklearn.impute import SimpleImputer
+    from sklearn.linear_model import LinearRegression, RidgeCV
+    from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+    from sklearn.model_selection import LeaveOneOut, cross_val_predict
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import StandardScaler
+
     X, y = carregar_base_escolar(
         pasta_parquet=pasta_parquet,
         caminho_dicionario=caminho_dicionario,
@@ -238,7 +243,7 @@ def treinar_modelo_ideb(
     }
 
 
-def prever_ideb_novo_cenario(pipeline: Pipeline, novo_registro: dict[str, float]) -> float:
+def prever_ideb_novo_cenario(pipeline, novo_registro: dict[str, float]) -> float:
     """
     Recebe um dicionário { 'indicador__etapa': valor } com os dados simulados da escola
     e retorna a previsão do IDEB.
@@ -335,13 +340,94 @@ def montar_base_escolas(pasta_parquet: str | Path = PASTA_PROCESSED_PADRAO, etap
     return {"ideb": ideb, "indicadores": indicadores, "treino": treino}
 
 
-def _novo_pipeline() -> Pipeline:
-    # LinearRegression(positive=True) nas variáveis orientadas pelo sentido esperado = pesos com o sinal certo
-    return Pipeline(steps=[
-        ("imputer", SimpleImputer(strategy="median")),
-        ("scaler", StandardScaler()),
-        ("regressor", LinearRegression(positive=True)),
-    ])
+class _Imputador:
+    """Preenche valores ausentes com a mediana de cada coluna (como SimpleImputer(strategy="median"))."""
+
+    def fit(self, X):
+        self.statistics_ = np.nanmedian(np.asarray(X, dtype=float), axis=0)
+        return self
+
+    def transform(self, X):
+        X = np.array(X, dtype=float)
+        faltando = np.isnan(X)
+        X[faltando] = np.take(self.statistics_, np.nonzero(faltando)[1])
+        return X
+
+
+class _Padronizador:
+    """Deixa cada coluna com média 0 e desvio 1 (como StandardScaler)."""
+
+    def fit(self, X):
+        X = np.asarray(X, dtype=float)
+        self.mean_ = X.mean(axis=0)
+        desvio = X.std(axis=0)
+        self.scale_ = np.where(desvio == 0, 1.0, desvio)
+        return self
+
+    def transform(self, X):
+        return (np.asarray(X, dtype=float) - self.mean_) / self.scale_
+
+
+def _mmq_nao_negativo(A: np.ndarray, b: np.ndarray, max_iter: int = 500) -> np.ndarray:
+    """Mínimos quadrados com pesos >= 0 (algoritmo de Lawson-Hanson, o mesmo do scipy.optimize.nnls)."""
+    n = A.shape[1]
+    x = np.zeros(n)
+    passivo = np.zeros(n, dtype=bool)
+    w = A.T @ (b - A @ x)
+    tol = 10 * np.finfo(float).eps * np.linalg.norm(A, 1) * max(A.shape)
+    for _ in range(max_iter):
+        if passivo.all() or w[~passivo].max() <= tol:
+            break
+        j = np.argmax(np.where(passivo, -np.inf, w))
+        passivo[j] = True
+        while True:
+            z = np.zeros(n)
+            z[passivo] = np.linalg.lstsq(A[:, passivo], b, rcond=None)[0]
+            if z[passivo].min() > 0:
+                break
+            neg = passivo & (z <= 0)
+            alfa = np.min(x[neg] / (x[neg] - z[neg]))
+            x = x + alfa * (z - x)
+            passivo &= x > tol
+            x[~passivo] = 0
+        x = z
+        w = A.T @ (b - A @ x)
+    return x
+
+
+class _RegressaoPositiva:
+    """Regressão linear com pesos >= 0 e intercepto (como LinearRegression(positive=True))."""
+
+    def fit(self, X, y):
+        X, y = np.asarray(X, dtype=float), np.asarray(y, dtype=float)
+        mx, my = X.mean(axis=0), y.mean()
+        self.coef_ = _mmq_nao_negativo(X - mx, y - my)
+        self.intercept_ = float(my - mx @ self.coef_)
+        return self
+
+    def predict(self, X):
+        return np.asarray(X, dtype=float) @ self.coef_ + self.intercept_
+
+
+class _Pipeline:
+    """Imputador -> padronizador -> regressão, com os passos em named_steps (como o Pipeline do sklearn)."""
+
+    def __init__(self):
+        self.named_steps = {"imputer": _Imputador(), "scaler": _Padronizador(), "regressor": _RegressaoPositiva()}
+
+    def fit(self, X, y):
+        imp, sc, reg = self.named_steps.values()
+        reg.fit(sc.fit(imp.fit(X).transform(X)).transform(imp.transform(X)), y)
+        return self
+
+    def predict(self, X):
+        imp, sc, reg = self.named_steps.values()
+        return reg.predict(sc.transform(imp.transform(X)))
+
+
+def _novo_pipeline() -> _Pipeline:
+    # regressão com pesos >= 0 nas variáveis orientadas pelo sentido esperado = pesos com o sinal certo
+    return _Pipeline()
 
 
 def _orientar(X: pd.DataFrame) -> pd.DataFrame:
@@ -420,7 +506,7 @@ def entradas_da_escola(dados: dict, cod_escola: str) -> tuple[int, dict[str, flo
     return ano, entradas
 
 
-def contribuicoes(pipeline: Pipeline, entradas: dict[str, float]) -> tuple[float, pd.DataFrame]:
+def contribuicoes(pipeline: _Pipeline, entradas: dict[str, float]) -> tuple[float, pd.DataFrame]:
     """
     Explicação da estimativa (SHAP de um modelo linear): contribuição de cada indicador =
     peso x (valor da escola - média das escolas de treino). base + soma das contribuições = estimativa.

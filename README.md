@@ -117,8 +117,13 @@ Para ativar (só uma vez):
 
 Bom saber:
 
-- Na primeira visita o navegador baixa o Python e as bibliotecas, então a página
-  leva cerca de 1 minuto para abrir. Nas próximas fica mais rápido.
+- Na primeira visita o navegador baixa o Python e as bibliotecas (cerca de 50 MB),
+  então a página demora um pouco para abrir. Nas próximas fica mais rápido, porque o
+  navegador guarda os arquivos. Para abrir mais rápido, o modelo do painel é calculado
+  com numpy (mesmo resultado do scikit-learn), o Excel e o PDF só são gerados quando
+  alguém clica em **Preparar Excel e PDF para baixar**, e o que só o PDF e a página
+  **Atualizar dados** usam (fpdf2, pandera e xlrd) é baixado em segundo plano, depois
+  que o painel aparece.
 - Funciona: o painel completo, os gráficos, a estimativa do próximo ciclo e os
   botões de baixar Excel e PDF.
 - A página **Atualizar dados** abre, mas o que for enviado fica só no navegador
