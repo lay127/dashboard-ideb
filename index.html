@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Painel IDEB · E.M. David Finlay</title>
+  <!--
+    Versão do painel que roda direto no navegador (stlite: Streamlit + Pyodide),
+    para publicar no GitHub Pages. Não precisa de servidor.
+    Se criar um arquivo novo em src/ ou data/processed/, acrescente-o em "files" abaixo.
+  -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@stlite/browser@1.12.2/build/stlite.css" />
+  <style>
+    body { margin: 0; background: #faf9f4; font-family: sans-serif; }
+    #aviso { padding: 2rem; color: #1f2a24; }
+  </style>
+</head>
+<body>
+  <div id="root"><p id="aviso">Carregando o painel… Na primeira visita pode levar cerca de um minuto.</p></div>
+  <script type="module">
+    import { mount } from "https://cdn.jsdelivr.net/npm/@stlite/browser@1.12.2/build/stlite.js";
+    mount({
+      entrypoint: "app.py",
+      requirements: ["plotly", "openpyxl", "xlrd", "pandera", "scikit-learn", "fpdf2", "tzdata"],
+      streamlitConfig: {
+        "theme.base": "light",
+        "theme.primaryColor": "#2a78d6",
+        "theme.backgroundColor": "#faf9f4",
+        "theme.secondaryBackgroundColor": "#f1efe6",
+        "theme.textColor": "#1f2a24",
+        "server.maxUploadSize": 200,
+        "client.toolbarMode": "viewer",
+      },
+      files: {
+      "app.py": { url: "./app.py" },
+      "data/processed/atu.parquet": { url: "./data/processed/atu.parquet" },
+      "data/processed/censo.parquet": { url: "./data/processed/censo.parquet" },
+      "data/processed/escolas/atu.parquet": { url: "./data/processed/escolas/atu.parquet" },
+      "data/processed/escolas/censo.parquet": { url: "./data/processed/escolas/censo.parquet" },
+      "data/processed/escolas/had.parquet": { url: "./data/processed/escolas/had.parquet" },
+      "data/processed/escolas/ideb.parquet": { url: "./data/processed/escolas/ideb.parquet" },
+      "data/processed/escolas/inse.parquet": { url: "./data/processed/escolas/inse.parquet" },
+      "data/processed/escolas/rendimento.parquet": { url: "./data/processed/escolas/rendimento.parquet" },
+      "data/processed/escolas/saeb.parquet": { url: "./data/processed/escolas/saeb.parquet" },
+      "data/processed/escolas/tdi.parquet": { url: "./data/processed/escolas/tdi.parquet" },
+      "data/processed/had.parquet": { url: "./data/processed/had.parquet" },
+      "data/processed/ideb.parquet": { url: "./data/processed/ideb.parquet" },
+      "data/processed/inse.parquet": { url: "./data/processed/inse.parquet" },
+      "data/processed/rendimento.parquet": { url: "./data/processed/rendimento.parquet" },
+      "data/processed/saeb.parquet": { url: "./data/processed/saeb.parquet" },
+      "data/processed/tdi.parquet": { url: "./data/processed/tdi.parquet" },
+      "src/__init__.py": { url: "./src/__init__.py" },
+      "src/components/__init__.py": { url: "./src/components/__init__.py" },
+      "src/components/charts.py": { url: "./src/components/charts.py" },
+      "src/components/dados.py": { url: "./src/components/dados.py" },
+      "src/components/estilos.py": { url: "./src/components/estilos.py" },
+      "src/components/painel.py": { url: "./src/components/painel.py" },
+      "src/components/projecao.py": { url: "./src/components/projecao.py" },
+      "src/components/relatorio.py": { url: "./src/components/relatorio.py" },
+      "src/components/rotulos.py": { url: "./src/components/rotulos.py" },
+      "src/components/sidebar.py": { url: "./src/components/sidebar.py" },
+      "src/config.py": { url: "./src/config.py" },
+      "src/escola_alvo.py": { url: "./src/escola_alvo.py" },
+      "src/ingestion/__init__.py": { url: "./src/ingestion/__init__.py" },
+      "src/ingestion/upload_bases.py": { url: "./src/ingestion/upload_bases.py" },
+      "src/models/__init__.py": { url: "./src/models/__init__.py" },
+      "src/models/predictor.py": { url: "./src/models/predictor.py" },
+      "src/processing/__init__.py": { url: "./src/processing/__init__.py" },
+      "src/processing/dicionario_colunas.csv": { url: "./src/processing/dicionario_colunas.csv" },
+      "src/processing/etl_ideb.py": { url: "./src/processing/etl_ideb.py" },
+      "src/processing/schemas.py": { url: "./src/processing/schemas.py" },
+      "src/processing/utils.py": { url: "./src/processing/utils.py" },
+      },
+    }, document.getElementById("root"));
+  </script>
+</body>
+</html>

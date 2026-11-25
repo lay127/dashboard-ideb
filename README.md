@@ -99,6 +99,38 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
+### Opção 4: publicar online no GitHub Pages
+
+O GitHub Pages só entrega páginas prontas, não roda Python num servidor. Por isso o
+projeto tem um `index.html` que usa o [stlite](https://github.com/whitphx/stlite):
+ele roda o Streamlit **dentro do navegador** de quem abre a página. O arquivo
+`.nojekyll` faz o Pages entregar os arquivos como estão (sem ele, as pastas e arquivos
+que começam com `_`, como `__init__.py`, seriam ignorados).
+
+Para ativar (só uma vez):
+
+1. No GitHub, abra o repositório e vá em **Settings → Pages**.
+2. Se o campo **Custom domain** tiver algo (como `ideb`), apague e clique em **Remove**.
+3. Em **Build and deployment**, escolha **Source: Deploy from a branch**,
+   branch **main** e pasta **/ (root)**. Clique em **Save**.
+4. Em alguns minutos o painel fica em `https://lay127.github.io/dashboard-ideb/`.
+
+Bom saber:
+
+- Na primeira visita o navegador baixa o Python e as bibliotecas, então a página
+  leva cerca de 1 minuto para abrir. Nas próximas fica mais rápido.
+- Funciona: o painel completo, os gráficos, a estimativa do próximo ciclo e os
+  botões de baixar Excel e PDF.
+- A página **Atualizar dados** abre, mas o que for enviado fica só no navegador
+  de quem enviou e some ao recarregar a página. Para atualizar de vez, trate a base
+  na máquina (Opções 1 a 3) e envie os Parquet de `data/processed/` para o GitHub.
+- Se criar um arquivo novo em `src/` ou em `data/processed/`, acrescente o caminho
+  dele na lista `files` do `index.html`.
+
+Outra opção, com servidor de verdade (uploads mais rápidos), é o
+[Streamlit Community Cloud](https://share.streamlit.io): **Create app**, repositório
+`lay127/dashboard-ideb`, branch `main`, arquivo `app.py`, Python 3.12.
+
 ### O que abre
 
 Qualquer uma das opções abre o `app.py`, que reúne as duas páginas do projeto
